@@ -2678,7 +2678,7 @@ the key pair into the customizer pod from a secret:</p>
 </span></code></pre></div>
 <p>The customizer reads them from the payload. Other consumers - e.g. the Content Aviator plugin
 and the debug scripts (<code>debug/debug_sap.py</code>) - read the same values from the environment
-variables of the <code>SAP</code> settings group (<code>CustomizerSettingsSAP</code>):</p>
+variables of the <code>SAP</code> settings group (<code>SAPSettings</code> in <code>sap_settings.py</code>):</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="nv">SAP__SAML_IDP_PRIVATE_KEY_FILE</span><span class="o">=</span>/run/secrets/saml-idp.key
 </span><span id="__span-7-2"><a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a><span class="nv">SAP__SAML_IDP_CERTIFICATE_FILE</span><span class="o">=</span>/run/secrets/saml-idp.crt
 </span><span id="__span-7-3"><a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a><span class="nv">SAP__SAML_ISSUER</span><span class="o">=</span>pyxecm-idp

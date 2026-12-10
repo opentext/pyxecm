@@ -1,0 +1,3410 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Python library to interact with the OpenText Content Management REST APIs">
+      
+      
+      
+        <link rel="canonical" href="https://opentext.github.io/pyxecm/pyxecm-customizer/successfactors-models/">
+      
+      
+      
+      
+        
+      
+      
+      <link rel="icon" href="https://avatars.githubusercontent.com/u/6463527?s=200&v=4">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+    
+    
+      
+        <title>SuccessFactors Models - pyxecm</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/_mkdocstrings.css">
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="black" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#successfactors-models" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="pyxecm" class="md-header__button md-logo" aria-label="pyxecm" data-md-component="logo">
+      
+  <img src="https://avatars.githubusercontent.com/u/6463527?s=200&v=4" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            pyxecm
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              SuccessFactors Models
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+    
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/opentext/pyxecm" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"/></svg>
+  </div>
+  <div class="md-source__repository">
+    opentext/pyxecm
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="pyxecm" class="md-nav__button md-logo" aria-label="pyxecm" data-md-component="logo">
+      
+  <img src="https://avatars.githubusercontent.com/u/6463527?s=200&v=4" alt="logo">
+
+    </a>
+    pyxecm
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/opentext/pyxecm" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"/></svg>
+  </div>
+  <div class="md-source__repository">
+    opentext/pyxecm
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting-started/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Getting Started
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    pyxecm
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    pyxecm
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../pyxecm/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Overview
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../pyxecm/otac/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Archive Center (OTAC)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../pyxecm/avts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Aviator Search (AVTS)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../pyxecm/otcs/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Content Server (OTCS)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../pyxecm/coreshare/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Core Share
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../pyxecm/otds/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Directory Services (OTDS)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../pyxecm/errors/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Error Capture
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../pyxecm/otiv/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Intelligent Viewing (OTIV)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../pyxecm/otmm/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Media Management (OTMM)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../pyxecm/otpd/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    PowerDocs (OTPD)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../pyxecm/helper/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Helper Classes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    pyxecm-api
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    pyxecm-api
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../pyxecm-api/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    API
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../pyxecm-api/settings/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    API Settings
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    pyxecm-customizer
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    pyxecm-customizer
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Customizer
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../settings/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Customizer Settings
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../payload/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Payload
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../payload-syntax/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Payload Syntax
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../browser/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Browser Automation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../k8s/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    K8s
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../m365/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Microsoft 365
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../salesforce/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Salesforce
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../sap/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    SAP
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../sap-apis/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    SAP Required APIs
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../sap-authentication/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    SAP Authentication / SSO
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../successfactors/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    SuccessFactors
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../translate/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Translate
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#pyxecm_customizer.successfactors_models" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-module"></code>&nbsp;successfactors_models
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label=" successfactors_models">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#pyxecm_customizer.successfactors_models.SuccessFactorsFilterCondition" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;SuccessFactorsFilterCondition
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;SuccessFactorsResponseModel
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label=" SuccessFactorsResponseModel">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-method"></code>&nbsp;drop_odata_metadata
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-method"></code>&nbsp;get_field
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;SuccessFactorsQueryModel
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label=" SuccessFactorsQueryModel">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-method"></code>&nbsp;conditions
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-method"></code>&nbsp;to_params
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserResponseModel" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;SuccessFactorsUserResponseModel
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserQueryModel" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;SuccessFactorsUserQueryModel
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label=" SuccessFactorsUserQueryModel">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserQueryModel.conditions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-method"></code>&nbsp;conditions
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserAccountResponseModel" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;SuccessFactorsUserAccountResponseModel
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserModel" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;SuccessFactorsUserModel
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label=" SuccessFactorsUserModel">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-method"></code>&nbsp;to_successfactors_update
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#pyxecm_customizer.successfactors_models.SuccessFactorsCountryResponseModel" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;SuccessFactorsCountryResponseModel
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#pyxecm_customizer.successfactors_models.SuccessFactorsPersonResponseModel" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;SuccessFactorsPersonResponseModel
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#pyxecm_customizer.successfactors_models.SuccessFactorsPersonalResponseModel" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;SuccessFactorsPersonalResponseModel
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#pyxecm_customizer.successfactors_models.SuccessFactorsEmailResponseModel" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;SuccessFactorsEmailResponseModel
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#pyxecm_customizer.successfactors_models.SuccessFactorsRecordResponseModel" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;SuccessFactorsRecordResponseModel
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#pyxecm_customizer.successfactors_models.SuccessFactorsEmployeeQueryModel" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;SuccessFactorsEmployeeQueryModel
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#pyxecm_customizer.successfactors_models.odata_string" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-function"></code>&nbsp;odata_string
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+    <a href="https://github.com/opentext/pyxecm/edit/main/docs/pyxecm-customizer/successfactors-models.md" title="Edit this page" class="md-content__button md-icon" rel="edit">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M10 20H6V4h7v5h5v3.1l2-2V8l-6-6H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h4zm10.2-7c.1 0 .3.1.4.2l1.3 1.3c.2.2.2.6 0 .8l-1 1-2.1-2.1 1-1c.1-.1.2-.2.4-.2m0 3.9L14.1 23H12v-2.1l6.1-6.1z"/></svg>
+    </a>
+  
+  
+
+
+<h1 id="successfactors-models">SuccessFactors Models<a class="headerlink" href="#successfactors-models" title="Permanent link">&para;</a></h1>
+<p>Pydantic models of the SuccessFactors entities that the <a href="../successfactors/"><code>SuccessFactors</code> class</a> reads and
+changes.</p>
+
+
+<div class="doc doc-object doc-module">
+
+
+
+<h2 id="pyxecm_customizer.successfactors_models" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-module"></code>            <span class="doc doc-object-name doc-module-name">successfactors_models</span>
+
+
+<a href="#pyxecm_customizer.successfactors_models" class="headerlink" title="Permanent link">&para;</a></h2>
+
+    <div class="doc doc-contents first">
+
+        <p>Pydantic models for the SuccessFactors OData V2 API used by the SuccessFactors class (see successfactors.py).</p>
+<p>The module contains:
+* Query models (e.g. SuccessFactorsUserQueryModel) - the criteria, fields and limit of the list methods
+  SuccessFactors.get_<objects>() / iter_<objects>(); the criteria become an OData $filter.
+* Response models (e.g. SuccessFactorsUserResponseModel) - typed results of the read methods.
+* SuccessFactorsUserModel - the field definitions that validate the changes of SuccessFactors.update_user().</p>
+<p>Class hierarchy - the subclasses mostly declare fields, the behavior comes from the base classes:</p>
+<div class="language-text highlight"><pre><span></span><code>SuccessFactorsResponseModel       parse OData entities, keep unmodelled fields, str() = compact JSON
+└── *ResponseModel                results of SuccessFactors.get_*() / iter_*()
+SuccessFactorsQueryModel          to_params() = $filter, $select and $top of a list request
+└── *QueryModel                   criteria of SuccessFactors.get_*s() / iter_*s()
+SuccessFactorsUserModel           to_successfactors_update() = the body of a user update (MERGE)
+</code></pre></div>
+<p>SuccessFactors entities are open-ended: every tenant has its own custom fields, and $select decides what comes
+back. The response models therefore type the standard properties and keep every other property as it is
+(pydantic "extra" fields, see SuccessFactorsResponseModel.get_field()). OData dates ("/Date(1388534400000)/")
+are read as date / datetime.</p>
+<p>The Python attribute names are snake case, the aliases the SuccessFactors property names in camel case
+("personIdExternal"). Both can be used to initialize the models; serialization uses the SuccessFactors names.</p>
+
+
+
+
+
+
+
+
+
+
+<p><span class="doc-section-title">Classes:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td><code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;SuccessFactorsFilterCondition&lt;/span&gt;
+
+
+  &lt;span class=&quot;doc doc-labels&quot;&gt;
+      &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
+  &lt;/span&gt; (&lt;code&gt;pyxecm_customizer.successfactors_models.SuccessFactorsFilterCondition&lt;/code&gt;)" href="#pyxecm_customizer.successfactors_models.SuccessFactorsFilterCondition">SuccessFactorsFilterCondition</a></code></td>
+            <td>
+              <div class="doc-md-description">
+                <p>Marker of a query model field: the property it filters on.</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td><code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;SuccessFactorsResponseModel&lt;/span&gt; (&lt;code&gt;pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel&lt;/code&gt;)" href="#pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel">SuccessFactorsResponseModel</a></code></td>
+            <td>
+              <div class="doc-md-description">
+                <p>Base class of all models for entities read from SuccessFactors.</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td><code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;SuccessFactorsQueryModel&lt;/span&gt; (&lt;code&gt;pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel&lt;/code&gt;)" href="#pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel">SuccessFactorsQueryModel</a></code></td>
+            <td>
+              <div class="doc-md-description">
+                <p>Base class of the query models of the SuccessFactors list methods (get_<objects>() / iter_<objects>()).</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td><code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;SuccessFactorsUserResponseModel&lt;/span&gt; (&lt;code&gt;pyxecm_customizer.successfactors_models.SuccessFactorsUserResponseModel&lt;/code&gt;)" href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserResponseModel">SuccessFactorsUserResponseModel</a></code></td>
+            <td>
+              <div class="doc-md-description">
+                <p>A SuccessFactors user (entity User).</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td><code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;SuccessFactorsUserQueryModel&lt;/span&gt; (&lt;code&gt;pyxecm_customizer.successfactors_models.SuccessFactorsUserQueryModel&lt;/code&gt;)" href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserQueryModel">SuccessFactorsUserQueryModel</a></code></td>
+            <td>
+              <div class="doc-md-description">
+                <p>Query for SuccessFactors users - all given criteria must match. Only active users unless include_inactive.</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td><code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;SuccessFactorsUserAccountResponseModel&lt;/span&gt; (&lt;code&gt;pyxecm_customizer.successfactors_models.SuccessFactorsUserAccountResponseModel&lt;/code&gt;)" href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserAccountResponseModel">SuccessFactorsUserAccountResponseModel</a></code></td>
+            <td>
+              <div class="doc-md-description">
+                <p>A SuccessFactors user account (entity UserAccount) - the login of a person.</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td><code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;SuccessFactorsUserModel&lt;/span&gt; (&lt;code&gt;pyxecm_customizer.successfactors_models.SuccessFactorsUserModel&lt;/code&gt;)" href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserModel">SuccessFactorsUserModel</a></code></td>
+            <td>
+              <div class="doc-md-description">
+                <p>Properties of a SuccessFactors user, used to validate the changes of SuccessFactors.update_user().</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td><code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;SuccessFactorsCountryResponseModel&lt;/span&gt; (&lt;code&gt;pyxecm_customizer.successfactors_models.SuccessFactorsCountryResponseModel&lt;/code&gt;)" href="#pyxecm_customizer.successfactors_models.SuccessFactorsCountryResponseModel">SuccessFactorsCountryResponseModel</a></code></td>
+            <td>
+              <div class="doc-md-description">
+                <p>A country of the SuccessFactors foundation data (entity Country).</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td><code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;SuccessFactorsPersonResponseModel&lt;/span&gt; (&lt;code&gt;pyxecm_customizer.successfactors_models.SuccessFactorsPersonResponseModel&lt;/code&gt;)" href="#pyxecm_customizer.successfactors_models.SuccessFactorsPersonResponseModel">SuccessFactorsPersonResponseModel</a></code></td>
+            <td>
+              <div class="doc-md-description">
+                <p>A person of Employee Central (entity PerPerson).</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td><code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;SuccessFactorsPersonalResponseModel&lt;/span&gt; (&lt;code&gt;pyxecm_customizer.successfactors_models.SuccessFactorsPersonalResponseModel&lt;/code&gt;)" href="#pyxecm_customizer.successfactors_models.SuccessFactorsPersonalResponseModel">SuccessFactorsPersonalResponseModel</a></code></td>
+            <td>
+              <div class="doc-md-description">
+                <p>Personal information of a person of Employee Central (entity PerPersonal) - one record per period.</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td><code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;SuccessFactorsEmailResponseModel&lt;/span&gt; (&lt;code&gt;pyxecm_customizer.successfactors_models.SuccessFactorsEmailResponseModel&lt;/code&gt;)" href="#pyxecm_customizer.successfactors_models.SuccessFactorsEmailResponseModel">SuccessFactorsEmailResponseModel</a></code></td>
+            <td>
+              <div class="doc-md-description">
+                <p>An email address of a person of Employee Central (entity PerEmail).</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td><code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;SuccessFactorsRecordResponseModel&lt;/span&gt; (&lt;code&gt;pyxecm_customizer.successfactors_models.SuccessFactorsRecordResponseModel&lt;/code&gt;)" href="#pyxecm_customizer.successfactors_models.SuccessFactorsRecordResponseModel">SuccessFactorsRecordResponseModel</a></code></td>
+            <td>
+              <div class="doc-md-description">
+                <p>An entity of any other type - all properties are kept as they are (see get_field()).</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td><code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;SuccessFactorsEmployeeQueryModel&lt;/span&gt; (&lt;code&gt;pyxecm_customizer.successfactors_models.SuccessFactorsEmployeeQueryModel&lt;/code&gt;)" href="#pyxecm_customizer.successfactors_models.SuccessFactorsEmployeeQueryModel">SuccessFactorsEmployeeQueryModel</a></code></td>
+            <td>
+              <div class="doc-md-description">
+                <p>Query for Employee Central person entities (PerPerson, PerPersonal, PerEmail, ...).</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+
+
+<p><span class="doc-section-title">Functions:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+            <tr class="doc-section-item">
+              <td><code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-function&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;odata_string&lt;/span&gt; (&lt;code&gt;pyxecm_customizer.successfactors_models.odata_string&lt;/code&gt;)" href="#pyxecm_customizer.successfactors_models.odata_string">odata_string</a></code></td>
+              <td>
+                <div class="doc-md-description">
+                  <p>Return a value as an OData string literal - quoted, with quotes doubled ("O'Neil" -&gt; 'O''Neil').</p>
+                </div>
+              </td>
+            </tr>
+      </tbody>
+    </table>
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+<div class="doc doc-object doc-class">
+
+
+
+<h3 id="pyxecm_customizer.successfactors_models.SuccessFactorsFilterCondition" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code>            <span class="doc doc-object-name doc-class-name">SuccessFactorsFilterCondition</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
+  </span>
+
+<a href="#pyxecm_customizer.successfactors_models.SuccessFactorsFilterCondition" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">SuccessFactorsFilterCondition</span><span class="p">(</span><span class="n">name</span><span class="p">:</span> <span class="n"><span title="str">str</span></span><span class="p">)</span>
+</span></code></pre></div>
+
+    <div class="doc doc-contents ">
+
+
+
+        <p>Marker of a query model field: the property it filters on.</p>
+<p>A list value becomes "property in 'a','b'", a single value "property eq 'a'".</p>
+
+
+<p><span class="doc-section-title">Attributes:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td><code><span title="pyxecm_customizer.successfactors_models.SuccessFactorsFilterCondition.name">name</span></code></td>
+            <td>
+                  <code><span title="str">str</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The SuccessFactors property to filter on, e.g. "userId".</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h3 id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code>            <span class="doc doc-object-name doc-class-name">SuccessFactorsResponseModel</span>
+
+
+<a href="#pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+            <p class="doc doc-class-bases">
+              Bases: <code><span title="pydantic.BaseModel">BaseModel</span></code></p>
+
+
+
+        <p>Base class of all models for entities read from SuccessFactors.</p>
+<p>The Python attribute names are snake case, the aliases the SuccessFactors property names (camel case). The
+standard properties are typed; every other property - custom fields and properties of other entities - is
+kept as it is (pydantic "extra" fields, see get_field()). The OData metadata ("__metadata") and navigation
+properties that were not expanded ({"__deferred": ...}) are dropped.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+<p><span class="doc-section-title">Methods:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+            <tr class="doc-section-item">
+              <td><code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;drop_odata_metadata&lt;/span&gt;
+
+
+  &lt;span class=&quot;doc doc-labels&quot;&gt;
+      &lt;small class=&quot;doc doc-label doc-label-classmethod&quot;&gt;&lt;code&gt;classmethod&lt;/code&gt;&lt;/small&gt;
+  &lt;/span&gt; (&lt;code&gt;pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata&lt;/code&gt;)" href="#pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata">drop_odata_metadata</a></code></td>
+              <td>
+                <div class="doc-md-description">
+                  <p>Drop "__metadata" and navigation properties that are not expanded ({"__deferred": {...}}).</p>
+                </div>
+              </td>
+            </tr>
+            <tr class="doc-section-item">
+              <td><code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;get_field&lt;/span&gt; (&lt;code&gt;pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field&lt;/code&gt;)" href="#pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field">get_field</a></code></td>
+              <td>
+                <div class="doc-md-description">
+                  <p>Get a property of the entity by its SuccessFactors name - modelled or not - also of expanded entities.</p>
+                </div>
+              </td>
+            </tr>
+      </tbody>
+    </table>
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-object doc-function">
+
+
+<h4 id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code>            <span class="doc doc-object-name doc-function-name">drop_odata_metadata</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-classmethod"><code>classmethod</code></small>
+  </span>
+
+<a href="#pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata" class="headerlink" title="Permanent link">&para;</a></h4>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">drop_odata_metadata</span><span class="p">(</span><span class="n">data</span><span class="p">:</span> <span class="n"><span title="object">object</span></span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><span title="object">object</span></span>
+</span></code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Drop "__metadata" and navigation properties that are not expanded ({"__deferred": {...}}).</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>data</code>
+            </td>
+            <td>
+                  <code><span title="object">object</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The entity as SuccessFactors returns it.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+<th>Name</th>          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+<td><code>object</code></td>            <td>
+                  <code><span title="object">object</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The entity without the OData metadata.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+            <details class="mkdocstrings-source">
+              <summary>Source code in <code>packages/pyxecm/src/pyxecm_customizer/successfactors_models.py</code></summary>
+              <div class="language-python highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__codelineno-0-124">124</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__codelineno-0-125">125</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__codelineno-0-126">126</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__codelineno-0-127">127</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__codelineno-0-128">128</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__codelineno-0-129">129</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__codelineno-0-130">130</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__codelineno-0-131">131</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__codelineno-0-132">132</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__codelineno-0-133">133</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__codelineno-0-134">134</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__codelineno-0-135">135</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__codelineno-0-136">136</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__codelineno-0-137">137</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__codelineno-0-138">138</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__codelineno-0-139">139</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__codelineno-0-140">140</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__codelineno-0-141">141</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__codelineno-0-142">142</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__codelineno-0-143">143</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__codelineno-0-144">144</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__codelineno-0-145">145</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__codelineno-0-146">146</a></span></pre></div></td><td class="code"><div><pre><span></span><code><span id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__span-0-124"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__codelineno-0-124" name="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__codelineno-0-124"></a><span class="nd">@model_validator</span><span class="p">(</span><span class="n">mode</span><span class="o">=</span><span class="s2">"before"</span><span class="p">)</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__span-0-125"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__codelineno-0-125" name="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__codelineno-0-125"></a><span class="nd">@classmethod</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__span-0-126"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__codelineno-0-126" name="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__codelineno-0-126"></a><span class="k">def</span><span class="w"> </span><span class="nf">drop_odata_metadata</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">data</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">object</span><span class="p">:</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__span-0-127"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__codelineno-0-127" name="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__codelineno-0-127"></a><span class="w">    </span><span class="sd">"""Drop "__metadata" and navigation properties that are not expanded ({"__deferred": {...}}).</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__span-0-128"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__codelineno-0-128" name="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__codelineno-0-128"></a>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__span-0-129"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__codelineno-0-129" name="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__codelineno-0-129"></a><span class="sd">    Args:</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__span-0-130"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__codelineno-0-130" name="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__codelineno-0-130"></a><span class="sd">        data (object):</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__span-0-131"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__codelineno-0-131" name="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__codelineno-0-131"></a><span class="sd">            The entity as SuccessFactors returns it.</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__span-0-132"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__codelineno-0-132" name="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__codelineno-0-132"></a>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__span-0-133"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__codelineno-0-133" name="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__codelineno-0-133"></a><span class="sd">    Returns:</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__span-0-134"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__codelineno-0-134" name="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__codelineno-0-134"></a><span class="sd">        object:</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__span-0-135"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__codelineno-0-135" name="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__codelineno-0-135"></a><span class="sd">            The entity without the OData metadata.</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__span-0-136"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__codelineno-0-136" name="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__codelineno-0-136"></a>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__span-0-137"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__codelineno-0-137" name="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__codelineno-0-137"></a><span class="sd">    """</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__span-0-138"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__codelineno-0-138" name="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__codelineno-0-138"></a>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__span-0-139"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__codelineno-0-139" name="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__codelineno-0-139"></a>    <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="nb">dict</span><span class="p">):</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__span-0-140"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__codelineno-0-140" name="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__codelineno-0-140"></a>        <span class="k">return</span> <span class="n">data</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__span-0-141"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__codelineno-0-141" name="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__codelineno-0-141"></a>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__span-0-142"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__codelineno-0-142" name="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__codelineno-0-142"></a>    <span class="k">return</span> <span class="p">{</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__span-0-143"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__codelineno-0-143" name="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__codelineno-0-143"></a>        <span class="n">key</span><span class="p">:</span> <span class="n">value</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__span-0-144"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__codelineno-0-144" name="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__codelineno-0-144"></a>        <span class="k">for</span> <span class="n">key</span><span class="p">,</span> <span class="n">value</span> <span class="ow">in</span> <span class="n">data</span><span class="o">.</span><span class="n">items</span><span class="p">()</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__span-0-145"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__codelineno-0-145" name="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__codelineno-0-145"></a>        <span class="k">if</span> <span class="n">key</span> <span class="o">!=</span> <span class="s2">"__metadata"</span> <span class="ow">and</span> <span class="ow">not</span> <span class="p">(</span><span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="nb">dict</span><span class="p">)</span> <span class="ow">and</span> <span class="s2">"__deferred"</span> <span class="ow">in</span> <span class="n">value</span><span class="p">)</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__span-0-146"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__codelineno-0-146" name="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.drop_odata_metadata--source--__codelineno-0-146"></a>    <span class="p">}</span>
+</span></code></pre></div></td></tr></table></div>
+            </details>
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h4 id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code>            <span class="doc doc-object-name doc-function-name">get_field</span>
+
+
+<a href="#pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field" class="headerlink" title="Permanent link">&para;</a></h4>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">get_field</span><span class="p">(</span><span class="n">path</span><span class="p">:</span> <span class="n"><span title="str">str</span></span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><span title="object">object</span></span>
+</span></code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Get a property of the entity by its SuccessFactors name - modelled or not - also of expanded entities.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>path</code>
+            </td>
+            <td>
+                  <code><span title="str">str</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The property name or a path through expanded navigation properties, e.g. "personIdExternal",
+"custom01" or "personalInfoNav/firstName".</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+<th>Name</th>          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+<td><code>object</code></td>            <td>
+                  <code><span title="object">object</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The value, or None if the entity (or an entity on the path) doesn't have the property.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+            <details class="mkdocstrings-source">
+              <summary>Source code in <code>packages/pyxecm/src/pyxecm_customizer/successfactors_models.py</code></summary>
+              <div class="language-python highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-150">150</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-151">151</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-152">152</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-153">153</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-154">154</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-155">155</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-156">156</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-157">157</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-158">158</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-159">159</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-160">160</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-161">161</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-162">162</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-163">163</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-164">164</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-165">165</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-166">166</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-167">167</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-168">168</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-169">169</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-170">170</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-171">171</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-172">172</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-173">173</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-174">174</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-175">175</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-176">176</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-177">177</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-178">178</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-179">179</a></span></pre></div></td><td class="code"><div><pre><span></span><code><span id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__span-0-150"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-150" name="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-150"></a><span class="k">def</span><span class="w"> </span><span class="nf">get_field</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">path</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">object</span><span class="p">:</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__span-0-151"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-151" name="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-151"></a><span class="w">    </span><span class="sd">"""Get a property of the entity by its SuccessFactors name - modelled or not - also of expanded entities.</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__span-0-152"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-152" name="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-152"></a>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__span-0-153"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-153" name="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-153"></a><span class="sd">    Args:</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__span-0-154"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-154" name="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-154"></a><span class="sd">        path (str):</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__span-0-155"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-155" name="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-155"></a><span class="sd">            The property name or a path through expanded navigation properties, e.g. "personIdExternal",</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__span-0-156"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-156" name="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-156"></a><span class="sd">            "custom01" or "personalInfoNav/firstName".</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__span-0-157"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-157" name="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-157"></a>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__span-0-158"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-158" name="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-158"></a><span class="sd">    Returns:</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__span-0-159"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-159" name="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-159"></a><span class="sd">        object:</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__span-0-160"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-160" name="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-160"></a><span class="sd">            The value, or None if the entity (or an entity on the path) doesn't have the property.</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__span-0-161"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-161" name="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-161"></a>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__span-0-162"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-162" name="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-162"></a><span class="sd">    """</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__span-0-163"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-163" name="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-163"></a>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__span-0-164"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-164" name="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-164"></a>    <span class="n">value</span><span class="p">:</span> <span class="nb">object</span> <span class="o">=</span> <span class="bp">self</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__span-0-165"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-165" name="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-165"></a>    <span class="k">for</span> <span class="n">part</span> <span class="ow">in</span> <span class="n">path</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="s2">"/"</span><span class="p">):</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__span-0-166"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-166" name="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-166"></a>        <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="nb">dict</span><span class="p">)</span> <span class="ow">and</span> <span class="s2">"results"</span> <span class="ow">in</span> <span class="n">value</span><span class="p">:</span>  <span class="c1"># an expanded navigation property (a list)</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__span-0-167"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-167" name="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-167"></a>            <span class="n">value</span> <span class="o">=</span> <span class="p">(</span><span class="n">value</span><span class="p">[</span><span class="s2">"results"</span><span class="p">]</span> <span class="ow">or</span> <span class="p">[</span><span class="kc">None</span><span class="p">])[</span><span class="mi">0</span><span class="p">]</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__span-0-168"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-168" name="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-168"></a>        <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="n">SuccessFactorsResponseModel</span><span class="p">):</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__span-0-169"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-169" name="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-169"></a>            <span class="n">name</span> <span class="o">=</span> <span class="nb">next</span><span class="p">(</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__span-0-170"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-170" name="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-170"></a>                <span class="p">(</span><span class="n">name</span> <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">info</span> <span class="ow">in</span> <span class="nb">type</span><span class="p">(</span><span class="n">value</span><span class="p">)</span><span class="o">.</span><span class="n">model_fields</span><span class="o">.</span><span class="n">items</span><span class="p">()</span> <span class="k">if</span> <span class="n">part</span> <span class="ow">in</span> <span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="n">info</span><span class="o">.</span><span class="n">alias</span><span class="p">)),</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__span-0-171"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-171" name="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-171"></a>                <span class="kc">None</span><span class="p">,</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__span-0-172"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-172" name="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-172"></a>            <span class="p">)</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__span-0-173"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-173" name="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-173"></a>            <span class="n">value</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="n">name</span><span class="p">)</span> <span class="k">if</span> <span class="n">name</span> <span class="k">else</span> <span class="p">(</span><span class="n">value</span><span class="o">.</span><span class="n">model_extra</span> <span class="ow">or</span> <span class="p">{})</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">part</span><span class="p">)</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__span-0-174"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-174" name="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-174"></a>        <span class="k">elif</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="nb">dict</span><span class="p">):</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__span-0-175"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-175" name="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-175"></a>            <span class="n">value</span> <span class="o">=</span> <span class="n">value</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">part</span><span class="p">)</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__span-0-176"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-176" name="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-176"></a>        <span class="k">else</span><span class="p">:</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__span-0-177"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-177" name="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-177"></a>            <span class="k">return</span> <span class="kc">None</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__span-0-178"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-178" name="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-178"></a>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__span-0-179"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-179" name="pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel.get_field--source--__codelineno-0-179"></a>    <span class="k">return</span> <span class="n">value</span>
+</span></code></pre></div></td></tr></table></div>
+            </details>
+    </div>
+
+</div>
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h3 id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code>            <span class="doc doc-object-name doc-class-name">SuccessFactorsQueryModel</span>
+
+
+<a href="#pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+            <p class="doc doc-class-bases">
+              Bases: <code><span title="pydantic.BaseModel">BaseModel</span></code></p>
+
+
+
+        <p>Base class of the query models of the SuccessFactors list methods (get_<objects>() / iter_<objects>()).</p>
+<p>The subclasses declare typed criteria with a SuccessFactorsFilterCondition marker; <code>filters</code> adds conditions
+for other properties. All conditions must match. to_params() turns the query into the OData query options.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+<p><span class="doc-section-title">Methods:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+            <tr class="doc-section-item">
+              <td><code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;conditions&lt;/span&gt; (&lt;code&gt;pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions&lt;/code&gt;)" href="#pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions">conditions</a></code></td>
+              <td>
+                <div class="doc-md-description">
+                  <p>Return the OData conditions of the query (they are joined with "and").</p>
+                </div>
+              </td>
+            </tr>
+            <tr class="doc-section-item">
+              <td><code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;to_params&lt;/span&gt; (&lt;code&gt;pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params&lt;/code&gt;)" href="#pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params">to_params</a></code></td>
+              <td>
+                <div class="doc-md-description">
+                  <p>Return the OData query options of the list request ($filter, $select, $top, $format).</p>
+                </div>
+              </td>
+            </tr>
+      </tbody>
+    </table>
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-object doc-function">
+
+
+<h4 id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code>            <span class="doc doc-object-name doc-function-name">conditions</span>
+
+
+<a href="#pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions" class="headerlink" title="Permanent link">&para;</a></h4>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">conditions</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n"><span title="list">list</span></span><span class="p">[</span><span class="n"><span title="str">str</span></span><span class="p">]</span>
+</span></code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Return the OData conditions of the query (they are joined with "and").</p>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="list">list</span>[<span title="str">str</span>]</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>list[str]:
+The conditions, e.g. ["userId in '106020','106021'"].</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+            <details class="mkdocstrings-source">
+              <summary>Source code in <code>packages/pyxecm/src/pyxecm_customizer/successfactors_models.py</code></summary>
+              <div class="language-python highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__codelineno-0-219">219</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__codelineno-0-220">220</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__codelineno-0-221">221</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__codelineno-0-222">222</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__codelineno-0-223">223</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__codelineno-0-224">224</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__codelineno-0-225">225</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__codelineno-0-226">226</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__codelineno-0-227">227</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__codelineno-0-228">228</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__codelineno-0-229">229</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__codelineno-0-230">230</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__codelineno-0-231">231</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__codelineno-0-232">232</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__codelineno-0-233">233</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__codelineno-0-234">234</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__codelineno-0-235">235</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__codelineno-0-236">236</a></span></pre></div></td><td class="code"><div><pre><span></span><code><span id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__span-0-219"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__codelineno-0-219" name="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__codelineno-0-219"></a><span class="k">def</span><span class="w"> </span><span class="nf">conditions</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__span-0-220"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__codelineno-0-220" name="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__codelineno-0-220"></a><span class="w">    </span><span class="sd">"""Return the OData conditions of the query (they are joined with "and").</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__span-0-221"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__codelineno-0-221" name="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__codelineno-0-221"></a>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__span-0-222"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__codelineno-0-222" name="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__codelineno-0-222"></a><span class="sd">    Returns:</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__span-0-223"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__codelineno-0-223" name="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__codelineno-0-223"></a><span class="sd">        list[str]:</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__span-0-224"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__codelineno-0-224" name="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__codelineno-0-224"></a><span class="sd">            The conditions, e.g. ["userId in '106020','106021'"].</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__span-0-225"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__codelineno-0-225" name="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__codelineno-0-225"></a>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__span-0-226"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__codelineno-0-226" name="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__codelineno-0-226"></a><span class="sd">    """</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__span-0-227"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__codelineno-0-227" name="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__codelineno-0-227"></a>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__span-0-228"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__codelineno-0-228" name="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__codelineno-0-228"></a>    <span class="n">conditions</span> <span class="o">=</span> <span class="p">[]</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__span-0-229"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__codelineno-0-229" name="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__codelineno-0-229"></a>    <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">info</span> <span class="ow">in</span> <span class="nb">type</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span><span class="o">.</span><span class="n">model_fields</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__span-0-230"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__codelineno-0-230" name="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__codelineno-0-230"></a>        <span class="n">value</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">name</span><span class="p">)</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__span-0-231"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__codelineno-0-231" name="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__codelineno-0-231"></a>        <span class="n">marker</span> <span class="o">=</span> <span class="nb">next</span><span class="p">((</span><span class="n">m</span> <span class="k">for</span> <span class="n">m</span> <span class="ow">in</span> <span class="n">info</span><span class="o">.</span><span class="n">metadata</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">m</span><span class="p">,</span> <span class="n">SuccessFactorsFilterCondition</span><span class="p">)),</span> <span class="kc">None</span><span class="p">)</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__span-0-232"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__codelineno-0-232" name="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__codelineno-0-232"></a>        <span class="k">if</span> <span class="n">marker</span> <span class="ow">and</span> <span class="n">value</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">value</span> <span class="o">!=</span> <span class="p">[]:</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__span-0-233"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__codelineno-0-233" name="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__codelineno-0-233"></a>            <span class="n">conditions</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">_condition</span><span class="p">(</span><span class="n">marker</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">value</span><span class="p">))</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__span-0-234"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__codelineno-0-234" name="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__codelineno-0-234"></a>    <span class="n">conditions</span> <span class="o">+=</span> <span class="p">[</span><span class="n">_condition</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="n">value</span><span class="p">)</span> <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">value</span> <span class="ow">in</span> <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">filters</span> <span class="ow">or</span> <span class="p">{})</span><span class="o">.</span><span class="n">items</span><span class="p">()]</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__span-0-235"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__codelineno-0-235" name="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__codelineno-0-235"></a>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__span-0-236"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__codelineno-0-236" name="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.conditions--source--__codelineno-0-236"></a>    <span class="k">return</span> <span class="n">conditions</span>
+</span></code></pre></div></td></tr></table></div>
+            </details>
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h4 id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code>            <span class="doc doc-object-name doc-function-name">to_params</span>
+
+
+<a href="#pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params" class="headerlink" title="Permanent link">&para;</a></h4>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">to_params</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n"><span title="dict">dict</span></span><span class="p">[</span><span class="n"><span title="str">str</span></span><span class="p">,</span> <span class="n"><span title="str">str</span></span><span class="p">]</span>
+</span></code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Return the OData query options of the list request ($filter, $select, $top, $format).</p>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="dict">dict</span>[<span title="str">str</span>, <span title="str">str</span>]</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>dict[str, str]:
+The query options.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+            <details class="mkdocstrings-source">
+              <summary>Source code in <code>packages/pyxecm/src/pyxecm_customizer/successfactors_models.py</code></summary>
+              <div class="language-python highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__codelineno-0-240">240</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__codelineno-0-241">241</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__codelineno-0-242">242</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__codelineno-0-243">243</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__codelineno-0-244">244</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__codelineno-0-245">245</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__codelineno-0-246">246</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__codelineno-0-247">247</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__codelineno-0-248">248</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__codelineno-0-249">249</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__codelineno-0-250">250</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__codelineno-0-251">251</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__codelineno-0-252">252</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__codelineno-0-253">253</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__codelineno-0-254">254</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__codelineno-0-255">255</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__codelineno-0-256">256</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__codelineno-0-257">257</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__codelineno-0-258">258</a></span></pre></div></td><td class="code"><div><pre><span></span><code><span id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__span-0-240"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__codelineno-0-240" name="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__codelineno-0-240"></a><span class="k">def</span><span class="w"> </span><span class="nf">to_params</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]:</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__span-0-241"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__codelineno-0-241" name="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__codelineno-0-241"></a><span class="w">    </span><span class="sd">"""Return the OData query options of the list request ($filter, $select, $top, $format).</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__span-0-242"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__codelineno-0-242" name="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__codelineno-0-242"></a>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__span-0-243"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__codelineno-0-243" name="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__codelineno-0-243"></a><span class="sd">    Returns:</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__span-0-244"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__codelineno-0-244" name="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__codelineno-0-244"></a><span class="sd">        dict[str, str]:</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__span-0-245"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__codelineno-0-245" name="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__codelineno-0-245"></a><span class="sd">            The query options.</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__span-0-246"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__codelineno-0-246" name="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__codelineno-0-246"></a>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__span-0-247"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__codelineno-0-247" name="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__codelineno-0-247"></a><span class="sd">    """</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__span-0-248"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__codelineno-0-248" name="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__codelineno-0-248"></a>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__span-0-249"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__codelineno-0-249" name="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__codelineno-0-249"></a>    <span class="n">params</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"$format"</span><span class="p">:</span> <span class="s2">"json"</span><span class="p">}</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__span-0-250"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__codelineno-0-250" name="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__codelineno-0-250"></a>    <span class="n">conditions</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">conditions</span><span class="p">()</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__span-0-251"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__codelineno-0-251" name="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__codelineno-0-251"></a>    <span class="k">if</span> <span class="n">conditions</span><span class="p">:</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__span-0-252"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__codelineno-0-252" name="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__codelineno-0-252"></a>        <span class="n">params</span><span class="p">[</span><span class="s2">"$filter"</span><span class="p">]</span> <span class="o">=</span> <span class="s2">" and "</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">conditions</span><span class="p">)</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__span-0-253"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__codelineno-0-253" name="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__codelineno-0-253"></a>    <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">fields</span><span class="p">:</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__span-0-254"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__codelineno-0-254" name="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__codelineno-0-254"></a>        <span class="n">params</span><span class="p">[</span><span class="s2">"$select"</span><span class="p">]</span> <span class="o">=</span> <span class="s2">","</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">fields</span><span class="p">)</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__span-0-255"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__codelineno-0-255" name="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__codelineno-0-255"></a>    <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">limit</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__span-0-256"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__codelineno-0-256" name="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__codelineno-0-256"></a>        <span class="n">params</span><span class="p">[</span><span class="s2">"$top"</span><span class="p">]</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">limit</span><span class="p">)</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__span-0-257"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__codelineno-0-257" name="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__codelineno-0-257"></a>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__span-0-258"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__codelineno-0-258" name="pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel.to_params--source--__codelineno-0-258"></a>    <span class="k">return</span> <span class="n">params</span>
+</span></code></pre></div></td></tr></table></div>
+            </details>
+    </div>
+
+</div>
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h3 id="pyxecm_customizer.successfactors_models.SuccessFactorsUserResponseModel" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code>            <span class="doc doc-object-name doc-class-name">SuccessFactorsUserResponseModel</span>
+
+
+<a href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserResponseModel" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+            <p class="doc doc-class-bases">
+              Bases: <code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;SuccessFactorsResponseModel&lt;/span&gt; (&lt;code&gt;pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel&lt;/code&gt;)" href="#pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel">SuccessFactorsResponseModel</a></code></p>
+
+
+
+        <p>A SuccessFactors user (entity User).</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h3 id="pyxecm_customizer.successfactors_models.SuccessFactorsUserQueryModel" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code>            <span class="doc doc-object-name doc-class-name">SuccessFactorsUserQueryModel</span>
+
+
+<a href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserQueryModel" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+            <p class="doc doc-class-bases">
+              Bases: <code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;SuccessFactorsQueryModel&lt;/span&gt; (&lt;code&gt;pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel&lt;/code&gt;)" href="#pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel">SuccessFactorsQueryModel</a></code></p>
+
+
+
+        <p>Query for SuccessFactors users - all given criteria must match. Only active users unless include_inactive.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+<p><span class="doc-section-title">Methods:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+            <tr class="doc-section-item">
+              <td><code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;conditions&lt;/span&gt; (&lt;code&gt;pyxecm_customizer.successfactors_models.SuccessFactorsUserQueryModel.conditions&lt;/code&gt;)" href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserQueryModel.conditions">conditions</a></code></td>
+              <td>
+                <div class="doc-md-description">
+                  <p>Return the OData conditions - with the status condition that includes inactive users if requested.</p>
+                </div>
+              </td>
+            </tr>
+      </tbody>
+    </table>
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-object doc-function">
+
+
+<h4 id="pyxecm_customizer.successfactors_models.SuccessFactorsUserQueryModel.conditions" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code>            <span class="doc doc-object-name doc-function-name">conditions</span>
+
+
+<a href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserQueryModel.conditions" class="headerlink" title="Permanent link">&para;</a></h4>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">conditions</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n"><span title="list">list</span></span><span class="p">[</span><span class="n"><span title="str">str</span></span><span class="p">]</span>
+</span></code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Return the OData conditions - with the status condition that includes inactive users if requested.</p>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="list">list</span>[<span title="str">str</span>]</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>list[str]:
+The conditions.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+            <details class="mkdocstrings-source">
+              <summary>Source code in <code>packages/pyxecm/src/pyxecm_customizer/successfactors_models.py</code></summary>
+              <div class="language-python highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserQueryModel.conditions--source--__codelineno-0-313">313</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserQueryModel.conditions--source--__codelineno-0-314">314</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserQueryModel.conditions--source--__codelineno-0-315">315</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserQueryModel.conditions--source--__codelineno-0-316">316</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserQueryModel.conditions--source--__codelineno-0-317">317</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserQueryModel.conditions--source--__codelineno-0-318">318</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserQueryModel.conditions--source--__codelineno-0-319">319</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserQueryModel.conditions--source--__codelineno-0-320">320</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserQueryModel.conditions--source--__codelineno-0-321">321</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserQueryModel.conditions--source--__codelineno-0-322">322</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserQueryModel.conditions--source--__codelineno-0-323">323</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserQueryModel.conditions--source--__codelineno-0-324">324</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserQueryModel.conditions--source--__codelineno-0-325">325</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserQueryModel.conditions--source--__codelineno-0-326">326</a></span></pre></div></td><td class="code"><div><pre><span></span><code><span id="pyxecm_customizer.successfactors_models.SuccessFactorsUserQueryModel.conditions--source--__span-0-313"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsUserQueryModel.conditions--source--__codelineno-0-313" name="pyxecm_customizer.successfactors_models.SuccessFactorsUserQueryModel.conditions--source--__codelineno-0-313"></a><span class="k">def</span><span class="w"> </span><span class="nf">conditions</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsUserQueryModel.conditions--source--__span-0-314"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsUserQueryModel.conditions--source--__codelineno-0-314" name="pyxecm_customizer.successfactors_models.SuccessFactorsUserQueryModel.conditions--source--__codelineno-0-314"></a><span class="w">    </span><span class="sd">"""Return the OData conditions - with the status condition that includes inactive users if requested.</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsUserQueryModel.conditions--source--__span-0-315"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsUserQueryModel.conditions--source--__codelineno-0-315" name="pyxecm_customizer.successfactors_models.SuccessFactorsUserQueryModel.conditions--source--__codelineno-0-315"></a>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsUserQueryModel.conditions--source--__span-0-316"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsUserQueryModel.conditions--source--__codelineno-0-316" name="pyxecm_customizer.successfactors_models.SuccessFactorsUserQueryModel.conditions--source--__codelineno-0-316"></a><span class="sd">    Returns:</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsUserQueryModel.conditions--source--__span-0-317"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsUserQueryModel.conditions--source--__codelineno-0-317" name="pyxecm_customizer.successfactors_models.SuccessFactorsUserQueryModel.conditions--source--__codelineno-0-317"></a><span class="sd">        list[str]:</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsUserQueryModel.conditions--source--__span-0-318"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsUserQueryModel.conditions--source--__codelineno-0-318" name="pyxecm_customizer.successfactors_models.SuccessFactorsUserQueryModel.conditions--source--__codelineno-0-318"></a><span class="sd">            The conditions.</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsUserQueryModel.conditions--source--__span-0-319"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsUserQueryModel.conditions--source--__codelineno-0-319" name="pyxecm_customizer.successfactors_models.SuccessFactorsUserQueryModel.conditions--source--__codelineno-0-319"></a>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsUserQueryModel.conditions--source--__span-0-320"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsUserQueryModel.conditions--source--__codelineno-0-320" name="pyxecm_customizer.successfactors_models.SuccessFactorsUserQueryModel.conditions--source--__codelineno-0-320"></a><span class="sd">    """</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsUserQueryModel.conditions--source--__span-0-321"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsUserQueryModel.conditions--source--__codelineno-0-321" name="pyxecm_customizer.successfactors_models.SuccessFactorsUserQueryModel.conditions--source--__codelineno-0-321"></a>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsUserQueryModel.conditions--source--__span-0-322"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsUserQueryModel.conditions--source--__codelineno-0-322" name="pyxecm_customizer.successfactors_models.SuccessFactorsUserQueryModel.conditions--source--__codelineno-0-322"></a>    <span class="n">conditions</span> <span class="o">=</span> <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">conditions</span><span class="p">()</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsUserQueryModel.conditions--source--__span-0-323"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsUserQueryModel.conditions--source--__codelineno-0-323" name="pyxecm_customizer.successfactors_models.SuccessFactorsUserQueryModel.conditions--source--__codelineno-0-323"></a>    <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">include_inactive</span><span class="p">:</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsUserQueryModel.conditions--source--__span-0-324"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsUserQueryModel.conditions--source--__codelineno-0-324" name="pyxecm_customizer.successfactors_models.SuccessFactorsUserQueryModel.conditions--source--__codelineno-0-324"></a>        <span class="n">conditions</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">_condition</span><span class="p">(</span><span class="s2">"status"</span><span class="p">,</span> <span class="n">ALL_USER_STATUSES</span><span class="p">))</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsUserQueryModel.conditions--source--__span-0-325"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsUserQueryModel.conditions--source--__codelineno-0-325" name="pyxecm_customizer.successfactors_models.SuccessFactorsUserQueryModel.conditions--source--__codelineno-0-325"></a>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsUserQueryModel.conditions--source--__span-0-326"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsUserQueryModel.conditions--source--__codelineno-0-326" name="pyxecm_customizer.successfactors_models.SuccessFactorsUserQueryModel.conditions--source--__codelineno-0-326"></a>    <span class="k">return</span> <span class="n">conditions</span>
+</span></code></pre></div></td></tr></table></div>
+            </details>
+    </div>
+
+</div>
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h3 id="pyxecm_customizer.successfactors_models.SuccessFactorsUserAccountResponseModel" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code>            <span class="doc doc-object-name doc-class-name">SuccessFactorsUserAccountResponseModel</span>
+
+
+<a href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserAccountResponseModel" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+            <p class="doc doc-class-bases">
+              Bases: <code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;SuccessFactorsResponseModel&lt;/span&gt; (&lt;code&gt;pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel&lt;/code&gt;)" href="#pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel">SuccessFactorsResponseModel</a></code></p>
+
+
+
+        <p>A SuccessFactors user account (entity UserAccount) - the login of a person.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h3 id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code>            <span class="doc doc-object-name doc-class-name">SuccessFactorsUserModel</span>
+
+
+<a href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserModel" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+            <p class="doc doc-class-bases">
+              Bases: <code><span title="pydantic.BaseModel">BaseModel</span></code></p>
+
+
+
+        <p>Properties of a SuccessFactors user, used to validate the changes of SuccessFactors.update_user().</p>
+<p>Properties that are not modelled (e.g. custom fields "custom01") are passed on with their SuccessFactors name.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+<p><span class="doc-section-title">Methods:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+            <tr class="doc-section-item">
+              <td><code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;to_successfactors_update&lt;/span&gt;
+
+
+  &lt;span class=&quot;doc doc-labels&quot;&gt;
+      &lt;small class=&quot;doc doc-label doc-label-classmethod&quot;&gt;&lt;code&gt;classmethod&lt;/code&gt;&lt;/small&gt;
+  &lt;/span&gt; (&lt;code&gt;pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update&lt;/code&gt;)" href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update">to_successfactors_update</a></code></td>
+              <td>
+                <div class="doc-md-description">
+                  <p>Return the properties of a user update (MERGE), each validated with the definition of its field.</p>
+                </div>
+              </td>
+            </tr>
+      </tbody>
+    </table>
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-object doc-function">
+
+
+<h4 id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code>            <span class="doc doc-object-name doc-function-name">to_successfactors_update</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-classmethod"><code>classmethod</code></small>
+  </span>
+
+<a href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update" class="headerlink" title="Permanent link">&para;</a></h4>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">to_successfactors_update</span><span class="p">(</span><span class="n">changes</span><span class="p">:</span> <span class="n"><span title="dict">dict</span></span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><span title="dict">dict</span></span>
+</span></code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Return the properties of a user update (MERGE), each validated with the definition of its field.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>changes</code>
+            </td>
+            <td>
+                  <code><span title="dict">dict</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The properties to change - snake case or SuccessFactors names, e.g. {"email": "a@b.com"}.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+<th>Name</th>          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+<td><code>dict</code></td>            <td>
+                  <code><span title="dict">dict</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The properties with their SuccessFactors names.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+<p><span class="doc-section-title">Raises:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="ValueError">ValueError</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>If a name is invalid, a property is given twice or a value is invalid
+(pydantic.ValidationError is a ValueError).</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+            <details class="mkdocstrings-source">
+              <summary>Source code in <code>packages/pyxecm/src/pyxecm_customizer/successfactors_models.py</code></summary>
+              <div class="language-python highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-377">377</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-378">378</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-379">379</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-380">380</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-381">381</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-382">382</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-383">383</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-384">384</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-385">385</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-386">386</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-387">387</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-388">388</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-389">389</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-390">390</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-391">391</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-392">392</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-393">393</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-394">394</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-395">395</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-396">396</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-397">397</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-398">398</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-399">399</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-400">400</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-401">401</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-402">402</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-403">403</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-404">404</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-405">405</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-406">406</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-407">407</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-408">408</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-409">409</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-410">410</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-411">411</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-412">412</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-413">413</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-414">414</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-415">415</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-416">416</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-417">417</a></span></pre></div></td><td class="code"><div><pre><span></span><code><span id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__span-0-377"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-377" name="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-377"></a><span class="nd">@classmethod</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__span-0-378"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-378" name="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-378"></a><span class="k">def</span><span class="w"> </span><span class="nf">to_successfactors_update</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">changes</span><span class="p">:</span> <span class="nb">dict</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">:</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__span-0-379"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-379" name="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-379"></a><span class="w">    </span><span class="sd">"""Return the properties of a user update (MERGE), each validated with the definition of its field.</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__span-0-380"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-380" name="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-380"></a>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__span-0-381"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-381" name="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-381"></a><span class="sd">    Args:</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__span-0-382"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-382" name="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-382"></a><span class="sd">        changes (dict):</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__span-0-383"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-383" name="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-383"></a><span class="sd">            The properties to change - snake case or SuccessFactors names, e.g. {"email": "a@b.com"}.</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__span-0-384"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-384" name="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-384"></a>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__span-0-385"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-385" name="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-385"></a><span class="sd">    Returns:</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__span-0-386"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-386" name="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-386"></a><span class="sd">        dict:</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__span-0-387"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-387" name="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-387"></a><span class="sd">            The properties with their SuccessFactors names.</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__span-0-388"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-388" name="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-388"></a>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__span-0-389"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-389" name="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-389"></a><span class="sd">    Raises:</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__span-0-390"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-390" name="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-390"></a><span class="sd">        ValueError:</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__span-0-391"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-391" name="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-391"></a><span class="sd">            If a name is invalid, a property is given twice or a value is invalid</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__span-0-392"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-392" name="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-392"></a><span class="sd">            (pydantic.ValidationError is a ValueError).</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__span-0-393"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-393" name="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-393"></a>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__span-0-394"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-394" name="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-394"></a><span class="sd">    """</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__span-0-395"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-395" name="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-395"></a>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__span-0-396"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-396" name="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-396"></a>    <span class="n">fields</span> <span class="o">=</span> <span class="p">{}</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__span-0-397"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-397" name="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-397"></a>    <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">info</span> <span class="ow">in</span> <span class="bp">cls</span><span class="o">.</span><span class="n">model_fields</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__span-0-398"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-398" name="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-398"></a>        <span class="n">fields</span><span class="p">[</span><span class="n">name</span><span class="p">]</span> <span class="o">=</span> <span class="n">info</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__span-0-399"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-399" name="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-399"></a>        <span class="n">fields</span><span class="p">[</span><span class="n">info</span><span class="o">.</span><span class="n">alias</span> <span class="ow">or</span> <span class="n">name</span><span class="p">]</span> <span class="o">=</span> <span class="n">info</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__span-0-400"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-400" name="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-400"></a>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__span-0-401"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-401" name="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-401"></a>    <span class="n">properties</span> <span class="o">=</span> <span class="p">{}</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__span-0-402"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-402" name="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-402"></a>    <span class="k">for</span> <span class="n">key</span><span class="p">,</span> <span class="n">value</span> <span class="ow">in</span> <span class="n">changes</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__span-0-403"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-403" name="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-403"></a>        <span class="n">info</span> <span class="o">=</span> <span class="n">fields</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">key</span><span class="p">)</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__span-0-404"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-404" name="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-404"></a>        <span class="k">if</span> <span class="n">info</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__span-0-405"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-405" name="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-405"></a>            <span class="k">if</span> <span class="ow">not</span> <span class="n">re</span><span class="o">.</span><span class="n">fullmatch</span><span class="p">(</span><span class="n">SUCCESSFACTORS_NAME_PATTERN</span><span class="p">,</span> <span class="nb">str</span><span class="p">(</span><span class="n">key</span><span class="p">)):</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__span-0-406"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-406" name="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-406"></a>                <span class="n">message</span> <span class="o">=</span> <span class="s2">"Invalid property name -&gt; '</span><span class="si">{}</span><span class="s2">' for </span><span class="si">{}</span><span class="s2">"</span><span class="o">.</span><span class="n">format</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="bp">cls</span><span class="o">.</span><span class="vm">__name__</span><span class="p">)</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__span-0-407"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-407" name="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-407"></a>                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="n">message</span><span class="p">)</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__span-0-408"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-408" name="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-408"></a>            <span class="n">properties</span><span class="p">[</span><span class="n">key</span><span class="p">]</span> <span class="o">=</span> <span class="n">value</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__span-0-409"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-409" name="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-409"></a>            <span class="k">continue</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__span-0-410"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-410" name="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-410"></a>        <span class="n">alias</span> <span class="o">=</span> <span class="n">info</span><span class="o">.</span><span class="n">alias</span> <span class="ow">or</span> <span class="n">key</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__span-0-411"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-411" name="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-411"></a>        <span class="k">if</span> <span class="n">alias</span> <span class="ow">in</span> <span class="n">properties</span><span class="p">:</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__span-0-412"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-412" name="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-412"></a>            <span class="n">message</span> <span class="o">=</span> <span class="s2">"Property -&gt; '</span><span class="si">{}</span><span class="s2">' given twice, with the Python and the SuccessFactors name"</span><span class="o">.</span><span class="n">format</span><span class="p">(</span><span class="n">alias</span><span class="p">)</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__span-0-413"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-413" name="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-413"></a>            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="n">message</span><span class="p">)</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__span-0-414"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-414" name="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-414"></a>        <span class="n">adapter</span> <span class="o">=</span> <span class="n">TypeAdapter</span><span class="p">(</span><span class="n">info</span><span class="o">.</span><span class="n">rebuild_annotation</span><span class="p">())</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__span-0-415"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-415" name="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-415"></a>        <span class="n">properties</span><span class="p">[</span><span class="n">alias</span><span class="p">]</span> <span class="o">=</span> <span class="n">adapter</span><span class="o">.</span><span class="n">dump_python</span><span class="p">(</span><span class="n">adapter</span><span class="o">.</span><span class="n">validate_python</span><span class="p">(</span><span class="n">value</span><span class="p">),</span> <span class="n">mode</span><span class="o">=</span><span class="s2">"json"</span><span class="p">)</span>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__span-0-416"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-416" name="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-416"></a>
+</span><span id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__span-0-417"><a id="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-417" name="pyxecm_customizer.successfactors_models.SuccessFactorsUserModel.to_successfactors_update--source--__codelineno-0-417"></a>    <span class="k">return</span> <span class="n">properties</span>
+</span></code></pre></div></td></tr></table></div>
+            </details>
+    </div>
+
+</div>
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h3 id="pyxecm_customizer.successfactors_models.SuccessFactorsCountryResponseModel" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code>            <span class="doc doc-object-name doc-class-name">SuccessFactorsCountryResponseModel</span>
+
+
+<a href="#pyxecm_customizer.successfactors_models.SuccessFactorsCountryResponseModel" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+            <p class="doc doc-class-bases">
+              Bases: <code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;SuccessFactorsResponseModel&lt;/span&gt; (&lt;code&gt;pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel&lt;/code&gt;)" href="#pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel">SuccessFactorsResponseModel</a></code></p>
+
+
+
+        <p>A country of the SuccessFactors foundation data (entity Country).</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h3 id="pyxecm_customizer.successfactors_models.SuccessFactorsPersonResponseModel" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code>            <span class="doc doc-object-name doc-class-name">SuccessFactorsPersonResponseModel</span>
+
+
+<a href="#pyxecm_customizer.successfactors_models.SuccessFactorsPersonResponseModel" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+            <p class="doc doc-class-bases">
+              Bases: <code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;SuccessFactorsResponseModel&lt;/span&gt; (&lt;code&gt;pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel&lt;/code&gt;)" href="#pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel">SuccessFactorsResponseModel</a></code></p>
+
+
+
+        <p>A person of Employee Central (entity PerPerson).</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h3 id="pyxecm_customizer.successfactors_models.SuccessFactorsPersonalResponseModel" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code>            <span class="doc doc-object-name doc-class-name">SuccessFactorsPersonalResponseModel</span>
+
+
+<a href="#pyxecm_customizer.successfactors_models.SuccessFactorsPersonalResponseModel" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+            <p class="doc doc-class-bases">
+              Bases: <code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;SuccessFactorsResponseModel&lt;/span&gt; (&lt;code&gt;pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel&lt;/code&gt;)" href="#pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel">SuccessFactorsResponseModel</a></code></p>
+
+
+
+        <p>Personal information of a person of Employee Central (entity PerPersonal) - one record per period.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h3 id="pyxecm_customizer.successfactors_models.SuccessFactorsEmailResponseModel" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code>            <span class="doc doc-object-name doc-class-name">SuccessFactorsEmailResponseModel</span>
+
+
+<a href="#pyxecm_customizer.successfactors_models.SuccessFactorsEmailResponseModel" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+            <p class="doc doc-class-bases">
+              Bases: <code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;SuccessFactorsResponseModel&lt;/span&gt; (&lt;code&gt;pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel&lt;/code&gt;)" href="#pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel">SuccessFactorsResponseModel</a></code></p>
+
+
+
+        <p>An email address of a person of Employee Central (entity PerEmail).</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h3 id="pyxecm_customizer.successfactors_models.SuccessFactorsRecordResponseModel" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code>            <span class="doc doc-object-name doc-class-name">SuccessFactorsRecordResponseModel</span>
+
+
+<a href="#pyxecm_customizer.successfactors_models.SuccessFactorsRecordResponseModel" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+            <p class="doc doc-class-bases">
+              Bases: <code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;SuccessFactorsResponseModel&lt;/span&gt; (&lt;code&gt;pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel&lt;/code&gt;)" href="#pyxecm_customizer.successfactors_models.SuccessFactorsResponseModel">SuccessFactorsResponseModel</a></code></p>
+
+
+
+        <p>An entity of any other type - all properties are kept as they are (see get_field()).</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h3 id="pyxecm_customizer.successfactors_models.SuccessFactorsEmployeeQueryModel" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code>            <span class="doc doc-object-name doc-class-name">SuccessFactorsEmployeeQueryModel</span>
+
+
+<a href="#pyxecm_customizer.successfactors_models.SuccessFactorsEmployeeQueryModel" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+            <p class="doc doc-class-bases">
+              Bases: <code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;SuccessFactorsQueryModel&lt;/span&gt; (&lt;code&gt;pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel&lt;/code&gt;)" href="#pyxecm_customizer.successfactors_models.SuccessFactorsQueryModel">SuccessFactorsQueryModel</a></code></p>
+
+
+
+        <p>Query for Employee Central person entities (PerPerson, PerPersonal, PerEmail, ...).</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="pyxecm_customizer.successfactors_models.odata_string" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-function"></code>            <span class="doc doc-object-name doc-function-name">odata_string</span>
+
+
+<a href="#pyxecm_customizer.successfactors_models.odata_string" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">odata_string</span><span class="p">(</span><span class="n">value</span><span class="p">:</span> <span class="n"><span title="object">object</span></span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><span title="str">str</span></span>
+</span></code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Return a value as an OData string literal - quoted, with quotes doubled ("O'Neil" -&gt; 'O''Neil').</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>value</code>
+            </td>
+            <td>
+                  <code><span title="object">object</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The value.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+<th>Name</th>          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+<td><code>str</code></td>            <td>
+                  <code><span title="str">str</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The literal.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+            <details class="mkdocstrings-source">
+              <summary>Source code in <code>packages/pyxecm/src/pyxecm_customizer/successfactors_models.py</code></summary>
+              <div class="language-python highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#pyxecm_customizer.successfactors_models.odata_string--source--__codelineno-0-58">58</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.odata_string--source--__codelineno-0-59">59</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.odata_string--source--__codelineno-0-60">60</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.odata_string--source--__codelineno-0-61">61</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.odata_string--source--__codelineno-0-62">62</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.odata_string--source--__codelineno-0-63">63</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.odata_string--source--__codelineno-0-64">64</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.odata_string--source--__codelineno-0-65">65</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.odata_string--source--__codelineno-0-66">66</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.odata_string--source--__codelineno-0-67">67</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.odata_string--source--__codelineno-0-68">68</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.odata_string--source--__codelineno-0-69">69</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.odata_string--source--__codelineno-0-70">70</a></span>
+<span class="normal"><a href="#pyxecm_customizer.successfactors_models.odata_string--source--__codelineno-0-71">71</a></span></pre></div></td><td class="code"><div><pre><span></span><code><span id="pyxecm_customizer.successfactors_models.odata_string--source--__span-0-58"><a id="pyxecm_customizer.successfactors_models.odata_string--source--__codelineno-0-58" name="pyxecm_customizer.successfactors_models.odata_string--source--__codelineno-0-58"></a><span class="k">def</span><span class="w"> </span><span class="nf">odata_string</span><span class="p">(</span><span class="n">value</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+</span><span id="pyxecm_customizer.successfactors_models.odata_string--source--__span-0-59"><a id="pyxecm_customizer.successfactors_models.odata_string--source--__codelineno-0-59" name="pyxecm_customizer.successfactors_models.odata_string--source--__codelineno-0-59"></a><span class="w">    </span><span class="sd">"""Return a value as an OData string literal - quoted, with quotes doubled ("O'Neil" -&gt; 'O''Neil').</span>
+</span><span id="pyxecm_customizer.successfactors_models.odata_string--source--__span-0-60"><a id="pyxecm_customizer.successfactors_models.odata_string--source--__codelineno-0-60" name="pyxecm_customizer.successfactors_models.odata_string--source--__codelineno-0-60"></a>
+</span><span id="pyxecm_customizer.successfactors_models.odata_string--source--__span-0-61"><a id="pyxecm_customizer.successfactors_models.odata_string--source--__codelineno-0-61" name="pyxecm_customizer.successfactors_models.odata_string--source--__codelineno-0-61"></a><span class="sd">    Args:</span>
+</span><span id="pyxecm_customizer.successfactors_models.odata_string--source--__span-0-62"><a id="pyxecm_customizer.successfactors_models.odata_string--source--__codelineno-0-62" name="pyxecm_customizer.successfactors_models.odata_string--source--__codelineno-0-62"></a><span class="sd">        value (object):</span>
+</span><span id="pyxecm_customizer.successfactors_models.odata_string--source--__span-0-63"><a id="pyxecm_customizer.successfactors_models.odata_string--source--__codelineno-0-63" name="pyxecm_customizer.successfactors_models.odata_string--source--__codelineno-0-63"></a><span class="sd">            The value.</span>
+</span><span id="pyxecm_customizer.successfactors_models.odata_string--source--__span-0-64"><a id="pyxecm_customizer.successfactors_models.odata_string--source--__codelineno-0-64" name="pyxecm_customizer.successfactors_models.odata_string--source--__codelineno-0-64"></a>
+</span><span id="pyxecm_customizer.successfactors_models.odata_string--source--__span-0-65"><a id="pyxecm_customizer.successfactors_models.odata_string--source--__codelineno-0-65" name="pyxecm_customizer.successfactors_models.odata_string--source--__codelineno-0-65"></a><span class="sd">    Returns:</span>
+</span><span id="pyxecm_customizer.successfactors_models.odata_string--source--__span-0-66"><a id="pyxecm_customizer.successfactors_models.odata_string--source--__codelineno-0-66" name="pyxecm_customizer.successfactors_models.odata_string--source--__codelineno-0-66"></a><span class="sd">        str:</span>
+</span><span id="pyxecm_customizer.successfactors_models.odata_string--source--__span-0-67"><a id="pyxecm_customizer.successfactors_models.odata_string--source--__codelineno-0-67" name="pyxecm_customizer.successfactors_models.odata_string--source--__codelineno-0-67"></a><span class="sd">            The literal.</span>
+</span><span id="pyxecm_customizer.successfactors_models.odata_string--source--__span-0-68"><a id="pyxecm_customizer.successfactors_models.odata_string--source--__codelineno-0-68" name="pyxecm_customizer.successfactors_models.odata_string--source--__codelineno-0-68"></a>
+</span><span id="pyxecm_customizer.successfactors_models.odata_string--source--__span-0-69"><a id="pyxecm_customizer.successfactors_models.odata_string--source--__codelineno-0-69" name="pyxecm_customizer.successfactors_models.odata_string--source--__codelineno-0-69"></a><span class="sd">    """</span>
+</span><span id="pyxecm_customizer.successfactors_models.odata_string--source--__span-0-70"><a id="pyxecm_customizer.successfactors_models.odata_string--source--__codelineno-0-70" name="pyxecm_customizer.successfactors_models.odata_string--source--__codelineno-0-70"></a>
+</span><span id="pyxecm_customizer.successfactors_models.odata_string--source--__span-0-71"><a id="pyxecm_customizer.successfactors_models.odata_string--source--__codelineno-0-71" name="pyxecm_customizer.successfactors_models.odata_string--source--__codelineno-0-71"></a>    <span class="k">return</span> <span class="s2">"'</span><span class="si">{}</span><span class="s2">'"</span><span class="o">.</span><span class="n">format</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">value</span><span class="p">)</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="s2">"'"</span><span class="p">,</span> <span class="s2">"''"</span><span class="p">))</span>
+</span></code></pre></div></td></tr></table></div>
+            </details>
+    </div>
+
+</div>
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+  <script>var tabs=__md_get("__tabs");if(Array.isArray(tabs))e:for(var set of document.querySelectorAll(".tabbed-set")){var labels=set.querySelector(".tabbed-labels");for(var tab of tabs)for(var label of labels.getElementsByTagName("label"))if(label.innerText.trim()===tab){var input=document.getElementById(label.htmlFor);input.checked=!0;continue e}}</script>
+
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+    
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["content.action.edit", "content.code.copy", "content.tabs.link", "content.tooltips", "navigation.sections", "navigation.top", "navigation.footer", "search.highlight", "search.suggest", "toc.follow"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>

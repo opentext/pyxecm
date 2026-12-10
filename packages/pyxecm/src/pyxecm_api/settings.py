@@ -159,6 +159,14 @@ class CustomizerAPISettings(BaseSettings):
         description="Number of pod logs that can be followed at the same time.",
     )
 
+    pod_log_reuse_seconds: int = Field(
+        default=30,
+        description=(
+            "When pod_log_max_sessions logs are followed, the one nobody read for this long"
+            " (in seconds) is stopped to make room for a new one."
+        ),
+    )
+
     model_config = SettingsConfigDict(env_prefix="CUSTOMIZER_")
 
     def __init__(self, **data: any) -> None:

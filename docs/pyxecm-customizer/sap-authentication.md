@@ -516,7 +516,7 @@ saml_audience             = "S4HCLNT100"
 
 The customizer reads them from the payload. Other consumers - e.g. the Content Aviator plugin
 and the debug scripts (`debug/debug_sap.py`) - read the same values from the environment
-variables of the `SAP` settings group (`CustomizerSettingsSAP`):
+variables of the `SAP` settings group (`SAPSettings` in `sap_settings.py`):
 
 ```bash
 SAP__SAML_IDP_PRIVATE_KEY_FILE=/run/secrets/saml-idp.key

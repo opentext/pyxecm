@@ -6,12 +6,14 @@ hide:
 # SAP
 
 The `SAP` class reads and changes SAP S/4HANA business objects through SAP's released OData APIs,
-and calls RFC function modules and BAPIs. OData needs no extra packages. Optional features need
+and calls RFC function modules and BAPIs. It also reads SAP BW analytic queries (see
+[BW queries](#bw-queries)). OData needs no extra packages. Optional features need
 these extras:
 
 ```bash
 pip install "pyxecm[sap]"    # RFC calls via PyRFC (also needs the SAP NW RFC SDK)
 pip install "pyxecm[saml]"   # principal propagation - see SAP Authentication / SSO
+pip install "pyxecm[kerberos]"   # Kerberos single sign-on (KerberosAuth), e.g. for SAP BW
 pip install "pyxecm[forms]"  # PDF renderings of SAP documents (ReportLab)
 ```
 
@@ -275,6 +277,8 @@ Operations and components (and, on request, the object list with further notific
 | [`granted_scopes`](#pyxecm_customizer.sap.SAP.granted_scopes)                                                                                                                                                                                                                                                                 | The OAuth scopes (OData services) the user's access token was granted                                             |
 | [`last_error`](#pyxecm_customizer.sap.SAP.last_error)<br>[`log_error`](#pyxecm_customizer.sap.SAP.log_error)                                                                                                                                                                                                                  | The error of the calling thread's last failed call                                                                |
 | [`get_odata_entity_type`](#pyxecm_customizer.sap.SAP.get_odata_entity_type)                                                                                                                                                                                                                                                   | The `$metadata` of an entity set (properties, types, keys) - used to validate changes                             |
+| [`get_odata_entities`](#pyxecm_customizer.sap.SAP.get_odata_entities)                                                                                                                                                                                                                                                         | Read any OData entity set as plain dicts (GET only) - for APIs that have no typed getter                          |
+| [`read_table`](#pyxecm_customizer.sap.SAP.read_table)                                                                                                                                                                                                                                                                         | Read an SAP table with RFC_READ_TABLE over SOAP (`/sap/bc/soap/rfc`, read-only, 512 characters per row)           |
 | [`do_request`](#pyxecm_customizer.sap.SAP.do_request)<br>[`service_url`](#pyxecm_customizer.sap.SAP.service_url)<br>[`csrf_token`](#pyxecm_customizer.sap.SAP.csrf_token)<br>[`request_session`](#pyxecm_customizer.sap.SAP.request_session)<br>[`parse_request_response`](#pyxecm_customizer.sap.SAP.parse_request_response) | Low-level OData requests - for APIs that have no method yet                                                       |
 | [`call`](#pyxecm_customizer.sap.SAP.call)                                                                                                                                                                                                                                                                                     | Call an RFC function module or BAPI via PyRFC - see [RFC channel](sap-apis.md#rfc-channel-sapcall)                |
 
@@ -310,6 +314,56 @@ returns their business object IDs. With `bo_id` it only checks that the object w
 to connect workspaces to the SAP object with the expected name (see
 [Business objects](payload-syntax.md#workspaces)). An empty list means that no object matches, `None` that the
 search was not possible (unsupported type or field, request failed).
+
+## BW queries
+
+SAP BW analytic queries are read through **InA**, the HTTP interface SAP Analysis for Office uses.
+Unlike OData it needs no service per query: any query the user may run in Analysis for Office can be
+read, with filters, drill-down characteristics and their attributes chosen in the request. BW
+usually allows single sign-on only - `KerberosAuth` uses the user's Kerberos ticket (`klist`):
+
+```python
+from pyxecm_customizer.sap import SAP, KerberosAuth
+
+bw = SAP(username="", password="", system_id="BW1", base_url="https://bw.example.com:8101", auth=KerberosAuth())
+grid = bw.get_bw_result_set(
+    "ZSALES_Q001",
+    rows={"0COMP_CODE": ["KEY", "MEDIUM_TEXT"], "0FISCPER": ["KEY"]},
+    filters={"0COMP_CODE": ["1000", "2000"]},
+    measure_structure="<key figure structure of the query>",
+    measures=["<technical name of a key figure>"],
+)
+for attributes, values in SAP.iter_bw_rows(grid):
+    print(attributes["0COMP_CODE.MEDIUM_TEXT"], values[0])
+```
+
+| Method | Purpose |
+| --- | --- |
+| [`get_bw_server_info`](#pyxecm_customizer.sap.SAP.get_bw_server_info) | System ID, client and InA services of the BW system |
+| [`open_bw_query`](#pyxecm_customizer.sap.SAP.open_bw_query) | Open a query: its metadata (dimensions, attributes, key figures, variables); variables are submitted empty |
+| [`get_bw_result_set`](#pyxecm_customizer.sap.SAP.get_bw_result_set) | Run a query with row characteristics and their attributes, filters and key figures; opens the query if needed |
+| [`iter_bw_rows`](#pyxecm_customizer.sap.SAP.iter_bw_rows) | The rows of a result set as `({"<dimension>.<attribute>": value}, [cell values])`, total rows left out |
+| [`reset_bw_session`](#pyxecm_customizer.sap.SAP.reset_bw_session) | Discard the thread's InA session, e.g. after an invalid filter left BW in an *invalid OLAP state* |
+| [`bw_request_stats`](#pyxecm_customizer.sap.SAP.bw_request_stats) | Seconds and bytes of the thread's last BW request |
+
+Prerequisites in BW: the ICF node `/sap/bw/ina` is active, and the user has `S_RS_COMP` /
+`S_RS_COMP1` for the query plus the analysis authorizations of its InfoProvider - as for Analysis
+for Office. Things to know:
+
+- InA is stateful: each thread has its own session (cookies + CSRF token) with its opened queries. The
+  BW methods share the thread's request session with OData but keep their CSRF token apart. When the server
+  session has expired, `get_bw_result_set` and `open_bw_query` start a new one, open the query again and
+  repeat the request once - logged as a warning; only a second expiry in a row is an error. `KerberosAuth`
+  runs its own handshake per thread, so one object serves parallel threads; `last_error` points to `klist`
+  only for a failed Kerberos sign-on, not for other request errors (e.g. a result set cut off mid-download).
+- Filters are values of one characteristic (ORed) per characteristic (ANDed). Compounded
+  characteristics (e.g. `0FISCPER` with the fiscal year variant) reject simple value filters - filter
+  on a non-compounded one.
+- `measures` filter the key figure structure (the dimension of type 2 in the query metadata).
+- Request every attribute you need (`KEY`, `DISPLAY_KEY`, `SHORT_TEXT`, `MEDIUM_TEXT`, `LONG_TEXT`).
+- The number of row characteristics drives the runtime much more than the number of rows: slice large
+  extracts (per period, company code, ...) and run the slices in parallel threads.
+- Methods return `None` on failure; `last_error` gives BW's reason.
 
 ## PDF documents
 

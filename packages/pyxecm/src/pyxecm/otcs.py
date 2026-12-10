@@ -678,7 +678,9 @@ class OTCS:
         otcs_config["businessObjectTypesUrl"] = otcs_rest_url + "/v2/businessobjecttypes"
         otcs_config["businessObjectsSearchUrl"] = otcs_rest_url + "/v2/forms/businessobjects/search"
         otcs_config["businessWorkspaceTypesUrl"] = otcs_rest_url + "/v1/businessworkspacetypes"
+        otcs_config["businessWorkspaceUrl"] = otcs_rest_url + "/v2/businessworkspace"
         otcs_config["businessWorkspaceReportsUrl"] = otcs_rest_url + "/v2/businessworkspace"
+        otcs_config["othcmUrl"] = otcs_rest_url + "/v2/othcm"
         otcs_config["businessWorkspaceMyTeamTodoUrl"] = otcs_rest_url + "/v2/businessworkspace/myteamtodo"
         otcs_config["businessWorkspaceTypesUrlv2"] = otcs_rest_url + "/v2/businessworkspacetypes"
         otcs_config["businessworkspacecreateform"] = otcs_rest_url + "/v2/forms/businessworkspaces/create"
@@ -729,6 +731,8 @@ class OTCS:
         otcs_config["draftProcessFormUrl"] = otcs_rest_url + "/v1/forms/draftprocesses"
         otcs_config["processTaskUrl"] = otcs_rest_url + "/v1/forms/processes/tasks/update"
         otcs_config["docGenUrl"] = otcs_url + "?func=xecmpfdocgen"
+        otcs_config["othcmWfCreateDocumentsUrl"] = otcs_rest_url + "/v2/othcm/wfcreatedocuments"
+        otcs_config["othcmWfDocumentTemplatesUrl"] = otcs_rest_url + "/v2/othcm/wfdocumenttemplates"
         otcs_config["facetsUrl"] = otcs_rest_url + "/v2/facets"
         otcs_config["facetBrowseUrl"] = otcs_rest_url + "/v3/app/container"
         otcs_config["transformUrlv1"] = otcs_rest_url + "/v1/viewx/transform"
@@ -11641,6 +11645,44 @@ class OTCS:
 
     # end method definition
 
+    def _check_document_access(self, url: str, failure_message: str) -> bool:
+        """Check document access using the standard OTCS request behavior."""
+        response: dict | requests.Response | None = self.do_request(
+            url=url,
+            method="HEAD",
+            headers=self.request_download_header(),
+            failure_message=failure_message,
+            parse_request_response=False,
+        )
+        if response is not None and not isinstance(response, requests.Response):
+            self.logger.error("Unexpected response from document access request")
+        return isinstance(response, requests.Response)
+
+    @tracer.start_as_current_span(attributes=OTEL_TRACING_ATTRIBUTES, name="check_document_version_content_access")
+    def check_document_version_content_access(self, node_id: int, version_number: int) -> bool:
+        """Check standard download access to the specified document version."""
+        request_url = self.config()["nodesUrlv2"] + "/" + str(node_id) + "/versions/" + str(version_number) + "/content"
+        return self._check_document_access(request_url, "Failed to check document content access")
+
+    def get_viewx_document_content_url(self, node_id: int, version_number: int, user_id: int) -> str:
+        """Build a VIEWX URL for the selected base version and user."""
+        query = urllib.parse.urlencode({"userid": user_id, "vertype": ""})
+        return (
+            self.config()["restUrl"]
+            + "/v1/viewx/data/nodes/"
+            + str(node_id)
+            + "/versions/"
+            + str(version_number)
+            + "/content?"
+            + query
+        )
+
+    @tracer.start_as_current_span(attributes=OTEL_TRACING_ATTRIBUTES, name="check_viewx_document_content_access")
+    def check_viewx_document_content_access(self, node_id: int, version_number: int, user_id: int) -> bool:
+        """Check access to the specified VIEWX base version for the user."""
+        request_url = self.get_viewx_document_content_url(node_id, version_number, user_id)
+        return self._check_document_access(request_url, "Failed to check VIEWX content access")
+
     @tracer.start_as_current_span(attributes=OTEL_TRACING_ATTRIBUTES, name="get_document_versions")
     def get_document_versions(self, node_id: str) -> list | None:
         """Get a list of the document versions of a document node.
@@ -11776,7 +11818,7 @@ class OTCS:
         request_header = self.request_form_header()
 
         self.logger.debug(
-            "Get version -> %d of document with node ID -> %d; calling -> %s",
+            "Get version -> %d of document with node ID -> %s; calling -> %s",
             version_number,
             node_id,
             request_url,
@@ -13227,41 +13269,37 @@ class OTCS:
 
     # end method definition
 
-    @tracer.start_as_current_span(attributes=OTEL_TRACING_ATTRIBUTES, name="deploy_transport")
-    def deploy_transport(
+    @tracer.start_as_current_span(attributes=OTEL_TRACING_ATTRIBUTES, name="unpack_transport")
+    def unpack_transport(
         self,
         package_url: str,
         package_name: str,
-        package_description: str = "",
         replacements: list | None = None,
         extractions: list | None = None,
-    ) -> dict | None:
-        """Deploy a transport.
+    ) -> tuple[int | None, dict | None]:
+        """Upload a transport package and unpack it to its workbench without deploying it.
 
-        This uses subfunctions to upload, unpackage and deploy the transport,
-        and creates the required workbench.
+        These are the first steps of deploy_transport(). They only need the package itself
+        and not the objects of other transport packages.
 
         Args:
             package_url (str):
                 URL to download the transport package.
             package_name (str):
                 Name of the transport package ZIP file.
-            package_description (str, optional):
-                Description of the transport package. Default is an empty string.
             replacements (list[dict] | None, optional):
                 List of replacement values to be applied to all XML files in the transport.
-                Each dictionary must contain:
-                - 'placeholder': text to replace
-                - 'value': text to replace with
+                See deploy_transport().
             extractions (list[dict] | None, optional):
                 List of XML subtrees to extract from each XML file in the transport.
-                Each dictionary must contain:
-                - 'xpath': defining the subtree to extract
-                - 'enabled' (optional): False if the extraction is disabled (defaults to True)
+                See deploy_transport().
 
         Returns:
-            dict | None:
-                Deploy response as a dictionary if successful, or None if the deployment fails.
+            tuple[int | None, dict | None]:
+                - The ID of the workbench with the unpacked items, None in case of an error or
+                  if the transport has already been deployed before.
+                - The node of the workbench if the transport has already been deployed
+                  before, None otherwise.
 
         """
 
@@ -13290,7 +13328,7 @@ class OTCS:
         transport_root_volume_id = self.get_result_value(response=response, key="id")
         if not transport_root_volume_id:
             self.logger.error("Failed to retrieve transport root volume!", report=True)
-            return None
+            return (None, None)
         self.logger.debug(
             "Transport root volume ID -> %d",
             transport_root_volume_id,
@@ -13303,7 +13341,7 @@ class OTCS:
         transport_package_volume_id = self.get_result_value(response=response, key="id")
         if not transport_package_volume_id:
             self.logger.error("Failed to retrieve transport package volume!", report=True)
-            return None
+            return (None, None)
         self.logger.debug(
             "Transport package volume ID -> %d",
             transport_package_volume_id,
@@ -13375,7 +13413,7 @@ class OTCS:
                     package_url,
                     report=True,
                 )
-                return None
+                return (None, None)
             self.logger.debug(
                 "Successfully uploaded transport package -> '%s'; new package ID -> %d",
                 package_name,
@@ -13402,7 +13440,7 @@ class OTCS:
                 workbench_id,
             )
             # we return and skip this transport...
-            return response
+            return (None, response)
         else:
             self.logger.debug(
                 "Check if workbench -> '%s' already exists...",
@@ -13430,7 +13468,7 @@ class OTCS:
                         workbench_name,
                         report=True,
                     )
-                    return None
+                    return (None, None)
                 self.logger.debug(
                     "Successfully created workbench -> '%s'; new workbench ID -> %d.",
                     workbench_name,
@@ -13455,12 +13493,81 @@ class OTCS:
                 package_name,
                 report=True,
             )
-            return None
+            return (None, None)
         self.logger.debug(
             "Successfully unpackaged to workbench -> '%s' (%s).",
             workbench_name,
             str(workbench_id),
         )
+
+        return (workbench_id, None)
+
+    # end method definition
+
+    @tracer.start_as_current_span(attributes=OTEL_TRACING_ATTRIBUTES, name="deploy_transport")
+    def deploy_transport(
+        self,
+        package_url: str,
+        package_name: str,
+        package_description: str = "",
+        replacements: list | None = None,
+        extractions: list | None = None,
+        workbench_id: int | None = None,
+    ) -> dict | None:
+        """Deploy a transport.
+
+        This uses subfunctions to upload, unpackage and deploy the transport,
+        and creates the required workbench.
+
+        Args:
+            package_url (str):
+                URL to download the transport package.
+            package_name (str):
+                Name of the transport package ZIP file.
+            package_description (str, optional):
+                Description of the transport package. Default is an empty string.
+            replacements (list[dict] | None, optional):
+                List of replacement values to be applied to all XML files in the transport.
+                Each dictionary must contain:
+                - 'placeholder': text to replace
+                - 'value': text to replace with
+            extractions (list[dict] | None, optional):
+                List of XML subtrees to extract from each XML file in the transport.
+                Each dictionary must contain:
+                - 'xpath': defining the subtree to extract
+                - 'enabled' (optional): False if the extraction is disabled (defaults to True)
+            workbench_id (int | None, optional):
+                The ID of the workbench if the transport package has already been unpacked with
+                unpack_transport(). Upload and unpack are skipped in this case. Defaults to None.
+
+        Returns:
+            dict | None:
+                Deploy response as a dictionary if successful, or None if the deployment fails.
+
+        """
+
+        trace.get_current_span().set_attributes(
+            {
+                "package.url": package_url,
+                "package.name": package_name,
+            }
+        )
+
+        # Step 1-3: Upload the package, create the workbench and unpack the package to the workbench
+        if not workbench_id:
+            workbench_id, deployed = self.unpack_transport(
+                package_url=package_url,
+                package_name=package_name,
+                replacements=replacements,
+                extractions=extractions,
+            )
+            if deployed:
+                # the transport has already been deployed successfully before
+                return deployed
+            if not workbench_id:
+                return None
+
+        workbench_name = package_name.split(".", maxsplit=1)[0]
 
         # Step 4: Deploy Workbench
         self.logger.debug(
@@ -30991,6 +31098,245 @@ class OTCS:
 
     # end method definition
 
+    @tracer.start_as_current_span(attributes=OTEL_TRACING_ATTRIBUTES, name="get_pending_workflow_documents")
+    def get_pending_workflow_documents(self, language: str | None = None) -> dict | None:
+        """Get pending SAP SuccessFactors workflow requests that are eligible for document generation.
+
+        REST API endpoint: GET /v2/othcm/wfcreatedocuments
+
+        Args:
+            language (str | None, optional):
+                The user language to localize the response. Defaults to None.
+
+        Returns:
+            dict | None:
+                The list of pending workflow requests, or None if the request fails.
+
+        Example:
+            ```json
+            {
+                'results': [
+                    {
+                        'data': {
+                            'workflows': {
+                                'id': '12345',
+                                'bws_id': 82228,
+                                'workflow': 'PromotionWorkflow',
+                                'user': 'jdoe',
+                                'effective_date': '2026-01-01',
+                                'event_reason': 'Promotion',
+                                'create_date': '2025-12-01'
+                            }
+                        }
+                    }
+                ]
+            }
+            ```
+
+        """
+        request_url = self.config()["othcmWfCreateDocumentsUrl"]
+        if language:
+            request_url += "?{}".format(urllib.parse.urlencode({"lang": language}))
+        request_header = self.request_form_header()
+        self.logger.debug(
+            "Get pending SAP SuccessFactors workflow requests eligible for document generation; calling -> %s",
+            request_url,
+        )
+        return self.do_request(
+            url=request_url,
+            method="GET",
+            headers=request_header,
+            timeout=None,
+            failure_message="Failed to get pending workflow requests for document generation",
+            parse_error_response=True,
+        )
+
+    # end method definition
+
+    @tracer.start_as_current_span(attributes=OTEL_TRACING_ATTRIBUTES, name="get_workflow_document_template")
+    def get_workflow_document_template(
+        self,
+        wf_request_id: str,
+        workspace_id: int,
+        template_name: str | None = None,
+        doc_template_id: int | None = None,
+    ) -> str | None:
+        """Get PowerDocs startup XML for headless generation of a workflow document.
+
+        Fetches the startup XML directly from the ``WfDocumentTemplates`` REST API - the API already
+        returns a headless-mode payload (``<editor>false</editor>`` + ``<channel>save</channel>``), so
+        no HTML scraping or XML surgery is needed here. Optionally narrows generation to a single
+        template.
+
+        Args:
+            wf_request_id (str):
+                The ID of the pending SAP SuccessFactors workflow request.
+            workspace_id (int):
+                The ID of the business workspace associated with the workflow request.
+            template_name (str | None, optional):
+                If given, validated against the "eligible" templates returned alongside the XML -
+                a safety check so a name/rule ID mismatch is caught before a document is generated.
+                Defaults to None (no check).
+            doc_template_id (int | None, optional):
+                Restrict generation to this Smart Document Type rule ID. Defaults to None (all
+                admin-configured templates).
+
+        Returns:
+            str | None:
+                XML payload string, or None on error.
+
+        """
+        response = self.get_workflow_document_templates_validated(
+            wf_request_id=wf_request_id,
+            workspace_id=workspace_id,
+            doc_template_id=doc_template_id,
+        )
+        if response is None:
+            self.logger.error(
+                "Cannot get document template for workflow request -> '%s'",
+                wf_request_id,
+                report=True,
+            )
+            return None
+        if template_name is not None or doc_template_id is not None:
+            eligible = response.get("eligible", [])
+            if not any(
+                (template_name is None or template.get("name") == template_name)
+                and (doc_template_id is None or template.get("rule_id") == doc_template_id)
+                for template in eligible
+            ):
+                self.logger.error(
+                    "Template -> '%s' with rule ID -> %s is not eligible for workflow request -> '%s'",
+                    template_name,
+                    doc_template_id,
+                    wf_request_id,
+                    report=True,
+                )
+                return None
+        startup_xml = response.get("startup_xml")
+        if not isinstance(startup_xml, str) or not startup_xml:
+            self.logger.error(
+                "No startup XML was generated for workflow request -> '%s'! No eligible templates found?",
+                wf_request_id,
+                report=True,
+            )
+            return None
+        try:
+            startup_element = ET.fromstring(startup_xml)
+        except ET.ParseError:
+            self.logger.error(
+                "Invalid startup XML was generated for workflow request -> '%s'!",
+                wf_request_id,
+                report=True,
+            )
+            return None
+        if startup_element.tag == "documentgeneration":
+            return startup_xml
+        document_generation = ET.Element("documentgeneration", format="pdf")
+        document_generation.append(startup_element)
+        return ET.tostring(document_generation, encoding="utf8").decode("utf8")
+
+    # end method definition
+
+    @tracer.start_as_current_span(attributes=OTEL_TRACING_ATTRIBUTES, name="get_workflow_document_templates_validated")
+    def get_workflow_document_templates_validated(
+        self,
+        wf_request_id: str,
+        workspace_id: int,
+        doc_template_id: int | None = None,
+    ) -> dict | None:
+        """Get the configured/eligible document templates and the startup XML for a pending SF workflow request.
+
+        Calls the OTHCM endpoint that intersects the admin-configured template list with the
+        workspace's docgen-enabled Smart Document Type rules and (when available) the
+        PowerDocs-synced template list. It also generates PowerDocs startup XML
+        for headless generation in the same call, so callers never need a second REST call - or
+        HTML scraping - to obtain it.
+        REST API endpoint: GET /v2/othcm/wfdocumenttemplates
+        Args:
+            wf_request_id (str):
+                The ID of the pending SAP SuccessFactors workflow request.
+            workspace_id (int):
+                The ID of the business workspace associated with the workflow request.
+            doc_template_id (int | None, optional):
+                Restrict the generated startup XML to a single Smart Document Type rule ID (from
+                the "eligible" list). Defaults to None (all admin-configured templates).
+
+        Returns:
+            dict | None:
+                Dict with three keys, or None on failure:
+                    ``configured`` (list[dict]):
+                        All admin-configured templates - each ``{"name": str}``.
+                    ``eligible`` (list[dict]):
+                        Subset that will actually generate a document - each with ``name``,
+                        ``rule_id``, ``classification_id``, ``classification_name``.
+                    ``startup_xml`` (str | None):
+                        The ready-to-post PowerDocs startup XML, or None if no eligible templates
+                        were found.
+
+        Example:
+            ```json
+            {
+                "configured": [
+                    {"name": "Accident"},
+                    {"name": "Employment Contract"}
+                ],
+                "eligible": [
+                    {
+                        "name": "Employment Contract",
+                        "rule_id": 580,
+                        "classification_id": 29021,
+                        "classification_name": "Employment Contract"
+                    }
+                ],
+                "startup_xml": "<documentgeneration format='pdf'>...</documentgeneration>"
+            }
+            ```
+
+        """
+        query = {"wfrequestid": wf_request_id, "bwsid": workspace_id}
+        if doc_template_id is not None:
+            query["doctemplate"] = doc_template_id
+        encoded_query = urllib.parse.urlencode(query=query, doseq=True)
+        request_url = self.config()["othcmWfDocumentTemplatesUrl"] + "?{}".format(encoded_query)
+        request_header = self.request_form_header()
+        self.logger.debug(
+            "Get configured/eligible document templates and startup XML for workflow request -> '%s' in workspace with ID -> %d; calling -> %s",
+            wf_request_id,
+            workspace_id,
+            request_url,
+        )
+        response = self.do_request(
+            url=request_url,
+            method="GET",
+            headers=request_header,
+            timeout=REQUEST_TIMEOUT,
+            failure_message="Failed to get document templates for workflow request -> '{}' in workspace with ID -> {}".format(
+                wf_request_id, workspace_id
+            ),
+        )
+        if response is None:
+            return None
+        results = response.get("results")
+        if not isinstance(results, dict) or any(
+            not isinstance(results.get(key), list) or not all(isinstance(item, dict) for item in results[key])
+            for key in ("configured", "eligible")
+        ):
+            self.logger.error(
+                "Invalid document templates response for workflow request -> '%s'",
+                wf_request_id,
+                report=True,
+            )
+            return None
+
+        return {
+            "configured": results["configured"],
+            "eligible": results["eligible"],
+            "startup_xml": results.get("startupXml") or None,
+        }
+
+    # end method definition
+
     @tracer.start_as_current_span(attributes=OTEL_TRACING_ATTRIBUTES, name="get_reminder_clients")
     def get_reminder_clients(
         self,
@@ -33622,6 +33968,184 @@ class OTCS:
             headers=request_header,
             timeout=REQUEST_TIMEOUT,
             failure_message="Failed to get My Team Todo data.",
+        )
+
+    # end method definition
+
+    @tracer.start_as_current_span(attributes=OTEL_TRACING_ATTRIBUTES, name="get_sfworkspace_user_info")
+    def get_sfworkspace_user_info(
+        self,
+        bo_id: str,
+        bo_type: str | None = None,
+        filter_field: Literal["userId", "username"] | None = None,
+    ) -> dict | None:
+        """Look up SuccessFactors user information for a given business object ID.
+
+        REST operation: GET /v2/othcm/sfuserinfo?bo_id={bo_id}[&bo_type={bo_type}]
+
+        Args:
+            bo_id (str):
+                SuccessFactors user name, employee ID, or onboardee ID.
+            bo_type (str | None, optional):
+                Business object type. Use ``'sfsf:user'`` for employee and onboardee
+                lookups. If omitted, the API defaults to ``'sfsf:user'``.
+                Defaults to None.
+            filter_field (Literal["userId", "username"] | None, optional):
+                Restrict the lookup to a single field. If omitted, both the
+                SuccessFactors ``userId`` and ``username`` are searched.
+                Defaults to None.
+
+        Returns:
+            dict | None:
+                Response containing SuccessFactors user details and workspace
+                information, or None on error.
+
+        Example:
+                {
+                    'results': {
+                        'ok': True,
+                        'botype': 'sfsf:user',
+                        'userInfos': [
+                            {
+                                'userId': '100115',
+                                'username': 'mcooper',
+                                'wsId': 98541,
+                            }
+                        ],
+                    }
+                }
+
+        """
+
+        query: dict[str, str] = {"bo_id": bo_id}
+        if bo_type:
+            query["bo_type"] = bo_type
+        if filter_field:
+            query["filter_field"] = filter_field
+
+        request_url = "{}/sfuserinfo?{}".format(
+            self.config()["othcmUrl"],
+            urllib.parse.urlencode(query=query),
+        )
+        request_header = self.request_json_header()
+
+        self.logger.debug(
+            "Get SuccessFactors user info for business object ID -> '%s'; calling -> %s",
+            bo_id,
+            request_url,
+        )
+
+        return self.do_request(
+            url=request_url,
+            method="GET",
+            headers=request_header,
+            timeout=REQUEST_TIMEOUT,
+            failure_message="Failed to get SuccessFactors user info for business object ID -> '{}'".format(bo_id),
+        )
+
+    # end method definition
+
+    @tracer.start_as_current_span(attributes=OTEL_TRACING_ATTRIBUTES, name="create_sf_central_workspace")
+    def create_sf_central_workspace(
+        self,
+        ext_system_id: str,
+        bo_id: str,
+        bo_type: str | None = None,
+        advanced: bool = False,
+        sync_candidates: bool = False,
+        remove_candidate_workspaces: bool = False,
+        sync_assignments: bool = False,
+        template_id: int | None = None,
+        prevent_create: bool = False,
+        prevent_update: bool = False,
+    ) -> dict | None:
+        """Create or update a SuccessFactors central workspace in OTCM.
+
+        REST operation: POST /v2/businessworkspace/centralworkspace
+
+        Args:
+            ext_system_id (str):
+                External system ID used to identify the source system.
+            bo_id (str):
+                SuccessFactors user ID or candidate ID. User names are not supported.
+            bo_type (str | None, optional):
+                Business object type. ``'sfsf:user'`` (the API default) or
+                ``'sfsf:candidate'``. Defaults to None.
+            advanced (bool, optional):
+                Enable the advanced parameters. The advanced parameters below are
+                only honored by the API when this is True. Defaults to False.
+            sync_candidates (bool, optional):
+                Synchronize candidate information. Defaults to False.
+            remove_candidate_workspaces (bool, optional):
+                Remove existing candidate workspaces. Defaults to False.
+            sync_assignments (bool, optional):
+                Synchronize assignment information. Defaults to False.
+            template_id (int | None, optional):
+                Document template node ID. Defaults to None.
+            prevent_create (bool, optional):
+                Return an error if no workspace exists instead of creating one.
+                Defaults to False.
+            prevent_update (bool, optional):
+                Do not update an existing workspace. Defaults to False.
+
+        Returns:
+            dict | None:
+                Response with the workspace details, or None if the request fails.
+
+        Example:
+                {
+                    'results': {
+                        'ok': True,
+                        'botype': 'sfsf:user',
+                        'boId': '802981',
+                        'wsId': 987654,
+                        'created': True,
+                        'url': 'http://<server>/<instance>/cs.exe/app/nodes/987654'
+                    }
+                }
+
+        """
+
+        post_data: dict[str, str | bool | int] = {
+            "ext_system_id": ext_system_id,
+            "bo_id": bo_id,
+        }
+        if bo_type:
+            post_data["bo_type"] = bo_type
+        if advanced:
+            post_data["advanced"] = True
+            if sync_candidates:
+                post_data["sync_candidates"] = True
+            if remove_candidate_workspaces:
+                post_data["remove_candidate_workspaces"] = True
+            if sync_assignments:
+                post_data["sync_assignments"] = True
+            if template_id is not None:
+                post_data["template_id"] = template_id
+        if prevent_create:
+            post_data["prevent_create"] = True
+        if prevent_update:
+            post_data["prevent_update"] = True
+
+        request_url = "{}/centralworkspace".format(self.config()["businessWorkspaceUrl"])
+        request_header = self.request_json_header()
+
+        self.logger.debug(
+            "Create SuccessFactors central workspace for business object ID -> '%s'; calling -> %s",
+            bo_id,
+            request_url,
+        )
+
+        return self.do_request(
+            url=request_url,
+            method="POST",
+            headers=request_header,
+            json_data=post_data,
+            timeout=None,  # workspace creation can be long-running
+            parse_error_response=True,
+            failure_message="Failed to create SuccessFactors central workspace for business object ID -> '{}'".format(
+                bo_id,
+            ),
         )
 
     # end method definition

@@ -1,24 +1,83 @@
-"""Guidewire Module to interact with the Guidewire REST API ("Cloud API").
+"""Guidewire module to read and automate resources of Guidewire PolicyCenter and ClaimCenter (the Cloud API).
 
-See:
-https://www.guidewire.com/de/developers/apis/cloud-apis
-https://docs.guidewire.com/cloud/pc/202407/apiref/
+APIs used (all through do_request(), the one place that talks to Guidewire):
+* Admin API (/admin/v1): groups and users.
+* Account API (/account/v1): accounts - list, read, search, create, update and delete.
+* Policy API (/policy/v1): policies - list, read and search.
+* Claim API (/claim/v1): claims - list (claim infos), read, search, create (first notice of loss), update and
+  delete.
+See https://docs.guidewire.com/cloud/pc/202407/apiref/.
+
+Login (see Guidewire.__init__()): basic authentication, or OAuth2 with client credentials (optionally with
+username and password - the resource owner password flow). do_request() logs in on the first request and again
+once if Guidewire answers 401.
+
+Resources and models (see guidewire_models.py):
+* The list methods take a query model with the criteria (they become Guidewire filters) and return typed
+  resources:
+      get_<objects>(query)    -> list[Guidewire<Object>ResponseModel] | None   (all matching resources)
+      iter_<objects>(query)   -> GuidewireResourceIterator[...]                (page by page; see 'failed')
+  for groups, users, accounts, policies and claims.
+* get_<object>(id) reads one resource; search_<objects>(search) runs the search resource of accounts, policies
+  and claims with a search model.
+* create_<object>(data) creates a resource from a create model (or a dict validated against it);
+  update_<object>(id, changes) changes attributes (PATCH) and delete_<object>(id) deletes a resource.
+* The response models type the standard fields and keep all other fields - extension fields ("..._Ext")
+  included - as they are (GuidewireResponseModel.get_field()).
+
+Errors: the methods don't raise for Guidewire or connection errors. Read methods return None (iterators set
+'failed'), write methods None or False; the reason is logged. Invalid query criteria are rejected when the query
+model is created (pydantic.ValidationError, a ValueError).
+
+Example:
+    >>> gw = Guidewire(base_url="https://<tenant>.guidewire.net", as_url="", auth_type="basic", username="su", password="...")
+    >>> for account in gw.iter_accounts(GuidewireAccountQueryModel(account_status="Active")):
+    ...     print(account.account_number, account.account_holder.display_name)
+
 """
 
 __author__ = "Dr. Marc Diefenbruch"
-__copyright__ = "Copyright (C) 2024-2025, OpenText"
+__copyright__ = "Copyright (C) 2024-2026, OpenText"
 __credits__ = ["Kai-Philip Gatzweiler"]
 __maintainer__ = "Dr. Marc Diefenbruch"
 __email__ = "mdiefenb@opentext.com"
 
 import logging
 import platform
+import re
 import sys
-import urllib.parse
+import time
+from collections.abc import Iterator
+from http import HTTPStatus
 from importlib.metadata import version
 
 import requests
+from pydantic import BaseModel, ValidationError
 from requests.auth import HTTPBasicAuth
+
+from .guidewire_models import (
+    GUIDEWIRE_ID_PATTERN,
+    GuidewireAccountModel,
+    GuidewireAccountQueryModel,
+    GuidewireAccountResponseModel,
+    GuidewireAccountSearchModel,
+    GuidewireClaimModel,
+    GuidewireClaimQueryModel,
+    GuidewireClaimResponseModel,
+    GuidewireClaimSearchModel,
+    GuidewireGroupQueryModel,
+    GuidewireGroupResponseModel,
+    GuidewirePolicyQueryModel,
+    GuidewirePolicyResponseModel,
+    GuidewirePolicySearchModel,
+    GuidewireQueryModel,
+    GuidewireSearchModel,
+    GuidewireUserModel,
+    GuidewireUserQueryModel,
+    GuidewireUserResponseModel,
+)
+
+__all__ = ["Guidewire", "GuidewireResourceIterator"]
 
 APP_NAME = "pyxecm"
 APP_VERSION = version("pyxecm")
@@ -39,6 +98,79 @@ REQUEST_RETRY_DELAY = 20.0
 REQUEST_MAX_RETRIES = 3
 
 default_logger = logging.getLogger(MODULE_NAME)
+
+
+class _GuidewireReadError(Exception):
+    """Internal signal that reading resources failed (the error has been logged already)."""
+
+
+def _failed_read() -> Iterator:
+    """Return the resources of a read that already failed (a GuidewireResourceIterator sets 'failed' on first use)."""
+
+    raise _GuidewireReadError
+    yield  # pragma: no cover - makes this function a generator
+
+
+def _resource_data(resource: dict) -> dict:
+    """Return the attributes of a Guidewire resource ({"attributes", "checksum", "links"}) with its checksum."""
+
+    data = dict(resource.get("attributes") or {})
+    if resource.get("checksum") is not None:
+        data["checksum"] = resource["checksum"]
+
+    return data
+
+
+class GuidewireResourceIterator[T](Iterator[T]):
+    """Iterator over Guidewire resources (e.g. accounts), read page by page while iterating.
+
+    Guidewire returns lists in pages (see the page_size of the query models) - only one page is held in memory at
+    a time. Errors are logged and end the iteration; afterwards the attribute 'failed' tells whether the iteration
+    ended because of an error (True) or because all resources have been read (False).
+
+    Example:
+        >>> accounts = gw.iter_accounts(GuidewireAccountQueryModel(frozen=False))
+        >>> for account in accounts:
+        ...     print(account.account_number)
+        >>> if accounts.failed:
+        ...     print("Not all accounts could be read!")
+
+    """
+
+    def __init__(self, resources: Iterator[T]) -> None:
+        """Initialize the iterator.
+
+        Args:
+            resources (Iterator[T]):
+                The underlying generator that reads the resources page by page.
+
+        """
+
+        self._resources = resources
+        self.failed = False
+
+    # end method definition
+
+    def __next__(self) -> T:
+        """Return the next resource (reading the next page from Guidewire if required).
+
+        Returns:
+            T:
+                The next resource.
+
+        Raises:
+            StopIteration:
+                If all resources have been read or an error occurred (see 'failed').
+
+        """
+
+        try:
+            return next(self._resources)
+        except _GuidewireReadError:
+            self.failed = True
+            raise StopIteration from None
+
+    # end method definition
 
 
 class Guidewire:
@@ -274,1507 +406,1056 @@ class Guidewire:
     # end method definition
 
     def do_request(
-        self, method: str, url: str, data: dict | None = None, json_data: dict | None = None, params: dict | None = None
-    ) -> dict:
-        """Send a request to the Guidewire REST API.
+        self,
+        method: str,
+        url: str,
+        json_data: dict | None = None,
+        params: dict | list[tuple[str, str]] | None = None,
+        failure_message: str = "",
+        show_error: bool = True,
+        max_retries: int = REQUEST_MAX_RETRIES,
+    ) -> dict | None:
+        """Call the Guidewire Cloud API in a safe way - the one place that talks to Guidewire.
+
+        Logs in before the first request, and once more if Guidewire answers 401 (an expired token). Timeouts and
+        connection errors are retried.
 
         Args:
             method (str):
-                The HTTP method to use (GET, POST, PUT, DELETE).
+                The HTTP method (GET, POST, PATCH, DELETE).
             url (str):
-                The API endpoint to call.
-            data (dict | None, optional):
-                The request payload (if applicable). Defaults to None.
+                The URL of the resource.
             json_data (dict | None, optional):
-                Request payload for the JSON parameter. Defaults to None.
-            params (dict | None, optional):
-                The URL parameters (if applicable). Defaults to None.
+                The request body (sent as JSON). Defaults to None.
+            params (dict | list[tuple[str, str]] | None, optional):
+                The query parameters - a list of tuples can repeat a parameter (e.g. "filter"). Defaults to None.
+            failure_message (str, optional):
+                The message logged if the request fails. Defaults to "".
+            show_error (bool, optional):
+                Log a failure as an error (True) or as a warning (False). Defaults to True.
+            max_retries (int, optional):
+                Retries on timeouts and connection errors. Defaults to REQUEST_MAX_RETRIES.
 
         Returns:
-            dict:
-                Response as a dictionary.
+            dict | None:
+                The response body ({} if it is empty, e.g. of a DELETE), or None in case of an error.
 
         """
 
-        response = self._session.request(
-            method=method,
-            url=url,
-            headers=self.request_header(),
-            data=data,
-            json=json_data,
-            params=params,
-            timeout=REQUEST_TIMEOUT,
-        )
+        if self._session.auth is None and not self._access_token and not self.authenticate():
+            self.logger.error("%s; cannot authenticate with Guidewire!", failure_message)
+            return None
 
-        if response.status_code == 401:
-            self.logger.warning("Received 401 Unauthorized - attempting reauthentication...")
-            auth_result = self.authenticate()
-            if auth_result:
+        reauthenticated = False
+        retries = 0
+
+        while True:
+            try:
                 response = self._session.request(
                     method=method,
                     url=url,
                     headers=self.request_header(),
-                    data=data,
                     json=json_data,
                     params=params,
                     timeout=REQUEST_TIMEOUT,
                 )
-            else:
-                self.logger.error("Reauthentication failed - returning original 401 response.")
-
-        return response.json() if response.content else {}
-
-    # end method definition
-
-    def process_parameters(
-        self, fields: list | None = None, filters: list | None = None, page_size: int | None = 25
-    ) -> str | None:
-        """Determine the request parameters (filters, fields).
-
-        Args:
-            fields (list | None, optional):
-                List of field names to return. Defaults to None.
-            filters (list | None, optional):
-                List of filter values. Defaults to None.
-            page_size (int | None, optional):
-                The maximum number of items to return per page. Defaults to 25.
-
-        Returns:
-            str | None:
-                Encoded URL parameters for the request URL.
-
-        """
-
-        query = {}
-
-        if fields:
-            fields = ",".join(fields)
-            query["fields"] = fields
-
-        for filter_dict in filters or []:
-            if "op" not in filter_dict:
-                filter_dict["op"] = "eq"
-            if "attribute" not in filter_dict:
-                self.logger.error("Missing attribute in filter condition!")
-                return None
-            if "value" not in filter_dict:
-                self.logger.error("Missing value(s) in filter condition!")
-                return None
-            elif isinstance(filter_dict["value"], list):
-                filter_dict["value"] = ",".join(filter_dict["value"])
-            query["filter"] = (
-                filter_dict.get("attribute") + ":" + filter_dict.get("op") + ":" + filter_dict.get("value")
-            )
-
-        if page_size:
-            query["pageSize"] = page_size
-
-        encoded_query = urllib.parse.urlencode(query=query, doseq=True)
-
-        return encoded_query
-
-    # end method definition
-
-    def get_result_value(
-        self,
-        response: dict,
-        key: str,
-        index: int = 0,
-        show_error: bool = True,
-    ) -> str | None:
-        """Read an item value from the Guidewire REST API response.
-
-        Args:
-            response (dict):
-                Guidewire REST API response object.
-            key (str):
-                Key to find (e.g., "id", "name").
-            index (int, optional):
-                Index to use if a list of results is delivered (1st element has index 0).
-                Defaults to 0.
-            show_error (bool, optional):
-                Whether an error or just a warning should be logged. Defaults to True.
-
-        Returns:
-            str | None:
-                Value of the item with the given key, or None if no value is found.
-
-        """
-
-        # First do some sanity checks:
-        if not response:
-            self.logger.debug("Empty Guidewire response - no results found!")
-            return None
-
-        # To support also iterators that yield from results,
-        # we wrap an "attributes" element into a "data" element
-        # to make the following code work like for direct REST responses:
-        if "attributes" in response:
-            response = {"data": response}
-
-        if "data" not in response:
-            if show_error:
-                self.logger.error("No 'data' key in Guidewire REST response -> %s. Returning None.", str(response))
-            return None
-
-        results = response["data"]
-        if not results:
-            self.logger.debug("No results found in the Guidewire response! Empty 'data' element.")
-            return None
-
-        # check if results is a list or a dict (both is possible - iterator responses will be dict):
-        if isinstance(results, dict):
-            # result is a dict - we don't need index value
-
-            attributes = results.get("attributes", {})
-            if key in attributes:
-                return attributes[key]
-            else:
-                self.logger.error(
-                    "Key -> '%s' is not in result attributes!",
-                    key,
-                )
+            except (requests.exceptions.Timeout, requests.exceptions.ConnectionError) as error:
+                if retries < max_retries:
+                    self.logger.warning(
+                        "Guidewire request failed (%s). Retrying in %s seconds...", type(error).__name__,
+                        str(REQUEST_RETRY_DELAY),
+                    )  # fmt: skip
+                    retries += 1
+                    time.sleep(REQUEST_RETRY_DELAY)
+                    continue
+                self.logger.error("%s; error -> %s", failure_message, str(error))
                 return None
 
-        elif isinstance(results, list):
-            # result is a list - we need a valid index:
-            if index > len(results) - 1:
-                self.logger.error(
-                    "Illegal Index -> %s given. List has only -> %s elements!",
-                    str(index),
-                    str(len(results)),
-                )
-                return None
-            data = results[index]
-            attributes = data.get("attributes", {})
-            if key not in attributes:
-                if show_error:
-                    self.logger.error("Key -> '%s' is not in result attributes -> %s!", key, attributes)
-                return None
-            return attributes[key]
-        else:
-            self.logger.error(
-                "Result needs to be a list or dict but it is -> %s",
-                str(type(results)),
+            if response.ok:
+                if not response.content:
+                    return {}
+                try:
+                    return response.json()
+                except ValueError as error:
+                    self.logger.error("%s; cannot decode the response as JSON; error -> %s", failure_message, error)
+                    return None
+
+            if response.status_code == HTTPStatus.UNAUTHORIZED and not reauthenticated:
+                self.logger.debug("Guidewire session has expired - try to re-authenticate...")
+                reauthenticated = True
+                if self.authenticate():
+                    continue
+
+            log = self.logger.error if show_error else self.logger.warning
+            log(
+                "%s; status -> %s/%s; error -> %s",
+                failure_message,
+                response.status_code,
+                HTTPStatus(response.status_code).phrase if response.status_code in HTTPStatus else "",
+                response.text,
             )
             return None
 
     # end method definition
 
-    def get_groups(
+    def _iter_resources[T: BaseModel](
         self,
-        fields: list | None = None,
-        filters: list | None = None,
-        page_size: int = 25,
-        next_page_url: str | None = None,
-    ) -> dict:
-        """Retrieve a list of Guidewire groups.
+        url: str,
+        query: GuidewireQueryModel,
+        model: type[T],
+        label: str,
+    ) -> GuidewireResourceIterator[T]:
+        """Return an iterator over the resources of a list resource that match a query model.
+
+        The foundation of the list and iterator methods (get_accounts() / iter_accounts(), ...). The first page is
+        requested with the parameters of the query (see GuidewireQueryModel.to_params()), further pages through
+        the "next" link of the previous page. Reading stops at the limit of the query.
 
         Args:
-            fields (list | None, optional):
-                The list of fields in the results. If None, all default
-                fields are returned.
-                Fields for Guidewire groups:
-                - *all = return all fields
-                - *default = return just the default list of fields
-                - *summary = return the fields defined for giving a summary
-                - *detail = details
-                - displayName
-                - groupType
-                - id
-                - loadFactor
-                - name
-                - organization
-                - parent
-                - securityZone
-                - supervisor
-            filters (list | None, optional):
-                List of dictionaries with three keys each:
-                - "attribute" - name of the attribute to use for the filter (available attributes see above)
-                - "op" - operator:
-                    * eq - equal
-                    * ne - not equal
-                    * lt - less than - also usable for dates (before)
-                    * gt - greater than - also usable for dates (after)
-                    * le - less or equal
-                    * ge - greater or equal
-                    * in - is in list
-                    * ni - is NOT in list
-                    * sw - starts with
-                    * cn - contains
-                - "value": the value to filter for. Either literal or list of values
-            page_size (int, optional):
-                The maximum number of groups to return.
-            next_page_url (str, optional):
-                The Guidewire URL to retrieve the next page of Guidewire groups (pagination).
-                This is used for the iterator get_groups_iterator() below.
+            url (str):
+                The URL of the list resource, e.g. ".../account/v1/accounts".
+            query (GuidewireQueryModel):
+                The criteria, fields, sort order, page size and limit.
+            model (type[T]):
+                The response model the resources are validated into.
+            label (str):
+                The (plural) name of the resources for log messages, e.g. "accounts".
 
         Returns:
-            dict:
-                JSON response containing group data. None in case of an error.
-
-        Example:
-            {
-                'count': 25,
-                'data': [
-                    {
-                        'attributes': {
-                            'displayName': 'Actuary Unit',
-                            'groupType': {...},
-                            'id': 'pc:S_I-NOU3hb3FU0qTfu8fd',
-                            'loadFactor': 100,
-                            'name': 'Actuary Unit',
-                            'organization': {...},
-                            'parent': {...},
-                            'securityZone': {...},
-                            'supervisor': {...}
-                        },
-                        'checksum': '0',
-                        'links': {
-                            'self': {...}
-                        }
-                    },
-                    ...
-                ],
-                'links': {
-                    'first': {
-                        'href': '/admin/v1/groups?fields=%2Adefault',
-                        'methods': ['get']
-                    },
-                    'next': {
-                        'href': '/admin/v1/groups?fields=%2Adefault&pageOffset=25',
-                        'methods': ['get']
-                    },
-                    'self': {...}
-                }
-            }
+            GuidewireResourceIterator[T]:
+                The iterator over the resources (see GuidewireResourceIterator.failed for errors).
 
         """
 
-        if not next_page_url:
-            request_url = self.config()["adminUrl"] + "/groups"
+        limit = query.limit
 
-            encoded_query = self.process_parameters(fields=fields, filters=filters, page_size=page_size)
-            if encoded_query:
-                request_url += "?" + encoded_query
-        else:
-            request_url = self.config()["restUrl"] + next_page_url
+        def read_resources() -> Iterator[T]:
+            count = 0
+            request_url, params = url, query.to_params()
+            while True:
+                response = self.do_request(
+                    method="GET",
+                    url=request_url,
+                    params=params,
+                    failure_message="Failed to get Guidewire {}".format(label),
+                )
+                if response is None:
+                    raise _GuidewireReadError
+                for resource in response.get("data") or []:
+                    if limit is not None and count >= limit:
+                        return
+                    try:
+                        yield model.model_validate(_resource_data(resource))
+                    except ValidationError as validation_error:
+                        self.logger.error("Cannot interpret Guidewire %s; error -> %s", label, validation_error)
+                        raise _GuidewireReadError from validation_error
+                    count += 1
+                next_href = ((response.get("links") or {}).get("next") or {}).get("href")
+                if not next_href or (limit is not None and count >= limit):
+                    return
+                # The "next" link is relative to the REST URL and carries all query parameters:
+                request_url, params = self.config()["restUrl"] + next_href, None
 
-        return self.do_request(method="GET", url=request_url)
+        self.logger.info("Get Guidewire %s (limit -> %s)...", label, str(limit))
+
+        return GuidewireResourceIterator(read_resources())
 
     # end method definition
 
-    def get_groups_iterator(self, fields: list | None = None, filters: list | None = None, page_size: int = 25) -> iter:
-        """Get an iterator object that can be used to traverse all Guidewire groups.
+    def _search_resources[T: BaseModel](
+        self,
+        url: str,
+        search: GuidewireSearchModel,
+        model: type[T],
+        label: str,
+    ) -> list[T] | None:
+        """Run a Guidewire search resource (POST) and return the found resources.
 
-        Returning a generator avoids loading a large number of nodes into memory at once. Instead you
-        can iterate over the potential large list of groups.
-
-        Example:
-            groups = guidewire_object.get_groups_iterator()
-            for group in groups:
-                logger.info("Traversing Guidewire group -> '%s'...", group.get("attributes", {}).get("displayName"))
+        The foundation of search_accounts(), search_policies() and search_claims().
 
         Args:
-            fields (list | None, optional):
-                The list of fields in the results. If None, all default
-                fields are returned.
-                Fields for Guidewire groups:
-                - *all = return all fields
-                - *default = return just the default list of fields
-                - *summary = return the fields defined for giving a summary
-                - *detail = details
-                - displayName
-                - groupType
-                - id
-                - loadFactor
-                - name
-                - organization
-                - parent
-                - securityZone
-                - supervisor
-            filters (list | None, optional):
-                List of dictionaries with three keys each:
-                - "attribute" - name of the attribute to use for the filter (available attributes see above)
-                - "op" - operator:
-                    * eq - equal
-                    * ne - not equal
-                    * lt - less than - also usable for dates (before)
-                    * gt - greater than - also usable for dates (after)
-                    * le - less or equal
-                    * ge - greater or equal
-                    * in - is in list
-                    * ni - is NOT in list
-                    * sw - starts with
-                    * cn - contains
-                - "value": the value to filter for. Either literal or list of values
-            page_size (int, optional):
-                The maximum number of groups to return.
+            url (str):
+                The URL of the search resource, e.g. ".../account/v1/search/accounts".
+            search (GuidewireSearchModel):
+                The validated search criteria.
+            model (type[T]):
+                The response model the resources are validated into.
+            label (str):
+                The (plural) name of the resources for log messages, e.g. "accounts".
 
         Returns:
-            iter:
-                A generator yielding one Guidewire group per iteration.
-                If the REST API fails, returns no value.
+            list[T] | None:
+                The found resources (an empty list if none match), or None in case of an error.
 
         """
 
-        next_page_url = None
+        response = self.do_request(
+            method="POST",
+            url=url,
+            json_data=search.to_guidewire(),
+            failure_message="Failed to search Guidewire {} with -> {}".format(label, search),
+        )
+        if response is None:
+            return None
 
-        while True:
-            response = self.get_groups(fields=fields, filters=filters, page_size=page_size, next_page_url=next_page_url)
-            if not response or "data" not in response:
-                # Don't return None! Plain return is what we need for iterators.
-                # Natural Termination: If the generator does not yield, it behaves
-                # like an empty iterable when used in a loop or converted to a list:
-                return
+        try:
+            results = [model.model_validate(_resource_data(resource)) for resource in response.get("data") or []]
+        except ValidationError as validation_error:
+            self.logger.error("Cannot interpret the found Guidewire %s; error -> %s", label, validation_error)
+            return None
 
-            # Yield groups one at a time:
-            yield from response["data"]
+        self.logger.info("Found %d Guidewire %s with -> %s.", len(results), label, search)
 
-            # See if we have an additional result page.
-            # If not terminate the iterator and return
-            # no value.
-            next_page_url = response.get("links", {}).get("next", {}).get("href")
-            if not next_page_url:
-                # Don't return None! Plain return is what we need for iterators.
-                # Natural Termination: If the generator does not yield, it behaves
-                # like an empty iterable when used in a loop or converted to a list:
-                return
+        return results
 
     # end method definition
 
-    def get_group(self, group_id: str) -> dict:
-        """Retrieve details of a specific group.
+    # ------------------------------------------------------------------
+    # Groups
+    # ------------------------------------------------------------------
+
+    def iter_groups(self, query: GuidewireGroupQueryModel) -> GuidewireResourceIterator[GuidewireGroupResponseModel]:
+        """Iterate over Guidewire groups - reading them page by page.
+
+        Args:
+            query (GuidewireGroupQueryModel):
+                The criteria (all must match), fields, sort order, page size and limit.
+
+        Returns:
+            GuidewireResourceIterator[GuidewireGroupResponseModel]:
+                The iterator over the groups (check its 'failed' attribute afterwards).
+
+        """
+
+        return self._iter_resources(
+            url=self.config()["adminUrl"] + "/groups", query=query, model=GuidewireGroupResponseModel, label="groups"
+        )
+
+    # end method definition
+
+    def get_groups(self, query: GuidewireGroupQueryModel | None = None) -> list[GuidewireGroupResponseModel] | None:
+        """Get Guidewire groups as a list.
+
+        Args:
+            query (GuidewireGroupQueryModel | None, optional):
+                The criteria (all must match), fields, sort order, page size and limit. Defaults to all groups.
+
+        Returns:
+            list[GuidewireGroupResponseModel] | None:
+                The groups (an empty list if none match), or None in case of an error.
+
+        Example:
+            >>> gw.get_groups(GuidewireGroupQueryModel(name_starts_with="Western", limit=10))
+
+        """
+
+        groups = self.iter_groups(query=query or GuidewireGroupQueryModel())
+        results = list(groups)
+        if groups.failed:
+            return None
+
+        self.logger.info("Got %d Guidewire groups.", len(results))
+
+        return results
+
+    # end method definition
+
+    def get_group(self, group_id: str, fields: list[str] | None = None) -> GuidewireGroupResponseModel | None:
+        """Get a Guidewire group by its ID.
 
         Args:
             group_id (str):
-                The unique identifier of the group.
+                The ID of the group, e.g. "pc:S_I-NOU3hb3FU0qTfu8fd".
+            fields (list[str] | None, optional):
+                The fields to read, e.g. ["*all"]. Defaults to None (the default fields).
 
         Returns:
-            dict:
-                JSON response containing group details.
-
-        Example:
-            {
-                'data': {
-                    'attributes': {
-                        'displayName': 'Actuary Unit',
-                        'groupType': {
-                            'code': 'actuary',
-                            'name': 'Actuary unit'
-                        },
-                        'id': 'pc:S_I-NOU3hb3FU0qTfu8fd',
-                        'loadFactor': 100,
-                        'name': 'Actuary Unit',
-                        'organization': {
-                            'displayName': 'Enigma Fire & Casualty',
-                            'id': 'systemTables:1',
-                            'type': 'Organization',
-                            'uri': '/admin/v1/organizations/systemTables:1'
-                        },
-                        'parent': {
-                            'displayName': 'Enigma Fire & Casualty',
-                            'id': 'systemTables:1',
-                            'type': 'Group',
-                            'uri': '/admin/v1/groups/systemTables:1'
-                        },
-                        'securityZone': {
-                            'displayName': 'HO UW',
-                            'id': 'pc:So-lJXKuecOco_hGZ_8iR'
-                        },
-                        'supervisor': {
-                            'displayName': 'Super Visor',
-                            'id': 'pc:S1cZ06yduoQadHVOcVCyv',
-                            'type': 'User',
-                            'uri': '/admin/v1/users/pc:S1cZ06yduoQadHVOcVCyv'
-                        }
-                    },
-                    'checksum': '0',
-                    'links': {...}
-                }
-            }
+            GuidewireGroupResponseModel | None:
+                The group, or None if the ID is invalid or the request fails.
 
         """
 
-        request_url = self.config()["adminUrl"] + "/groups/" + str(group_id)
+        if not re.fullmatch(GUIDEWIRE_ID_PATTERN, group_id or ""):
+            self.logger.error("Invalid Guidewire group ID -> '%s'!", group_id)
+            return None
 
-        return self.do_request(method="GET", url=request_url)
+        request_url = self.config()["adminUrl"] + "/groups/" + group_id
+        self.logger.debug("Get Guidewire group with ID -> %s; calling -> %s", group_id, request_url)
+
+        response = self.do_request(
+            method="GET",
+            url=request_url,
+            params={"fields": ",".join(fields)} if fields else None,
+            failure_message="Failed to get Guidewire group with ID -> {}".format(group_id),
+        )
+        if response is None:
+            return None
+
+        try:
+            return GuidewireGroupResponseModel.model_validate(_resource_data(response.get("data") or {}))
+        except ValidationError as validation_error:
+            self.logger.error("Cannot interpret Guidewire group -> %s; error -> %s", group_id, validation_error)
+            return None
 
     # end method definition
 
-    def get_users(
-        self,
-        fields: list | None = None,
-        filters: list | None = None,
-        page_size: int = 25,
-        next_page_url: str | None = None,
-    ) -> dict:
-        """Retrieve a list of Guidewire users.
+    # ------------------------------------------------------------------
+    # Users
+    # ------------------------------------------------------------------
+
+    def iter_users(self, query: GuidewireUserQueryModel) -> GuidewireResourceIterator[GuidewireUserResponseModel]:
+        """Iterate over Guidewire users - reading them page by page.
 
         Args:
-            fields (list | None, optional):
-                The list of fields in the results. If None, all default
-                fields are returned.
-                Fields for Guidewire users:
-                - *all = return all fields
-                - *default = return just the default list of fields
-                - *summary = return the fields defined for giving a summary
-                - *detail = details
-                - active
-                - displayName
-                - externalUser
-                - firstName
-                - id
-                - lastName
-                - organization
-                - useOrgAddress
-                - useProducerCodeSecurity
-                - username
-            filters (list | None, optional):
-                List of dictionaries with three keys each:
-                - "attribute" - name of the attribute to use for the filter (available attributes see above)
-                - "op" - operator:
-                    * eq - equal
-                    * ne - not equal
-                    * lt - less than - also usable for dates (before)
-                    * gt - greater than - also usable for dates (after)
-                    * le - less or equal
-                    * ge - greater or equal
-                    * in - is in list
-                    * ni - is NOT in list
-                    * sw - starts with
-                    * cn - contains
-                - "value": the value to filter for. Either literal or list of values
-            page_size (int, optional):
-                The maximum number of users to return.
-            next_page_url (str | None, optional):
-                The Guidewire URL to retrieve the next page of Guidewire users (pagination).
-                This is used for the iterator get_users_iterator() below.
+            query (GuidewireUserQueryModel):
+                The criteria (all must match), fields, sort order, page size and limit.
 
         Returns:
-            dict:
-                JSON response containing user data.
-
-        Example:
-            {
-                'count': 10,
-                'data': [
-                    {
-                        'attributes': {
-                            'active': True,
-                            'displayName': 'Alice Applegate',
-                            'externalUser': False,
-                            'firstName': 'Alice',
-                            'groups': [
-                                {
-                                    'displayName': 'Eastern Region Underwriting',
-                                    'id': 'pc:SDrypgK62o6oS1TxOGcvF',
-                                    'type': 'Group',
-                                    'uri': '/admin/v1/groups/pc:SDrypgK62o6oS1TxOGcvF'
-                                },
-                                {
-                                    'displayName': 'Los Angeles Branch UW',
-                                    'id': 'pc:SJxAbEha2jYpG9Mb5_KAo',
-                                    'type': 'Group',
-                                    'uri': '/admin/v1/groups/pc:SJxAbEha2jYpG9Mb5_KAo'
-                                }
-                            ],
-                            'id': 'pc:Si6MBM-35EAhneDubeFsl',
-                            'lastName': 'Applegate',
-                            'organization': {
-                                'displayName': 'Enigma Fire & Casualty',
-                                'id': 'systemTables:1',
-                                'type': 'Organization',
-                                'uri': '/admin/v1/organizations/systemTables:1'
-                            },
-                            'roles': [
-                                {
-                                    'displayName': 'Reinsurance Manager',
-                                    'id': 'reinsurance_manager',
-                                    'type': 'Role',
-                                    'uri': '/admin/v1/roles/reinsurance_manager'
-                                },
-                                {
-                                    'displayName': 'Underwriter',
-                                    'id': 'underwriter',
-                                    'type': 'Role',
-                                    'uri': '/admin/v1/roles/underwriter'
-                                }
-                            ],
-                            'useOrgAddress': True,
-                            'useProducerCodeSecurity': False,
-                            'userType': {
-                                'code': 'underwriter',
-                                'name': 'Underwriter'
-                            },
-                            'username': 'aapplegate',
-                            'uwAuthorityProfiles': [
-                                {
-                                    'displayName': 'Underwriter 1',
-                                    'id': 'pc:underwriter1',
-                                    'type': 'UWAuthorityProfile',
-                                    'uri': '/admin/v1/uw-authority-profiles/pc:underwriter1'
-                                }
-                            ],
-                            'vacationStatus': {
-                                'code': 'atwork',
-                                'name': 'At work'
-                            },
-                            'workPhone': {
-                                'displayName': '213-555-8164',
-                                'number': '2135558164'
-                            }
-                        },
-                        'checksum': 'ec4710cd2af59bdc1cd7e15a18707d84',
-                        'links': {
-                            'self': {'href': '/admin/v1/users/pc:Si6MBM-35EAhneDubeFsl', 'methods': ['delete', 'get', 'patch']}
-                        }
-                    },
-                    ...
-                ],
-                'links': {
-                    'first': {'href': '/admin/v1/users?fields=%2Adefault&pageSize=20', 'methods': ['get']},
-                    'next': {'href': '/admin/v1/users?fields=%2Adefault&pageSize=20&pageOffset=20', 'methods': ['get']},
-                    'self': {'href': '/admin/v1/users?fields=%2Adefault&pageSize=20', 'methods': ['get']}
-                }
-            }
+            GuidewireResourceIterator[GuidewireUserResponseModel]:
+                The iterator over the users (check its 'failed' attribute afterwards).
 
         """
 
-        if not next_page_url:
-            request_url = self.config()["adminUrl"] + "/users"
-
-            encoded_query = self.process_parameters(fields=fields, filters=filters, page_size=page_size)
-            if encoded_query:
-                request_url += "?" + encoded_query
-        else:
-            request_url = self.config()["restUrl"] + next_page_url
-
-        return self.do_request(method="GET", url=request_url)
+        return self._iter_resources(
+            url=self.config()["adminUrl"] + "/users", query=query, model=GuidewireUserResponseModel, label="users"
+        )
 
     # end method definition
 
-    def get_users_iterator(self, fields: list | None = None, filters: list | None = None, page_size: int = 25) -> iter:
-        """Get an iterator object that can be used to traverse all Guidewire users.
-
-        Returning a generator avoids loading a large number of nodes into memory at once. Instead you
-        can iterate over the potential large list of users.
-
-        Example:
-            users = guidewire_object.get_users_iterator()
-            for user in users:
-                logger.info("Traversing Guidewire user -> '%s'...", user.get("attributes", {}).get("displayName"))
+    def get_users(self, query: GuidewireUserQueryModel | None = None) -> list[GuidewireUserResponseModel] | None:
+        """Get Guidewire users as a list.
 
         Args:
-            fields (list | None, optional):
-                The list of fields in the results. If None, all default
-                fields are returned.
-                Fields for Guidewire users:
-                - *all = return all fields
-                - *default = return just the default list of fields
-                - *summary = return the fields defined for giving a summary
-                - *detail = details
-                - active
-                - displayName
-                - externalUser
-                - firstName
-                - id
-                - lastName
-                - organization
-                - useOrgAddress
-                - useProducerCodeSecurity
-                - username
-            filters (list | None, optional):
-                List of dictionaries with three keys each:
-                - "attribute" - name of the attribute to use for the filter (available attributes see above)
-                - "op" - operator:
-                    * eq - equal
-                    * ne - not equal
-                    * lt - less than - also usable for dates (before)
-                    * gt - greater than - also usable for dates (after)
-                    * le - less or equal
-                    * ge - greater or equal
-                    * in - is in list
-                    * ni - is NOT in list
-                    * sw - starts with
-                    * cn - contains
-                - "value": the value to filter for. Either literal or list of values
-            page_size (int, optional):
-                The maximum number of users to return.
+            query (GuidewireUserQueryModel | None, optional):
+                The criteria (all must match), fields, sort order, page size and limit. Defaults to all users.
 
         Returns:
-            iter:
-                A generator yielding one Guidewire user per iteration.
-                If the REST API fails, returns no value.
+            list[GuidewireUserResponseModel] | None:
+                The users (an empty list if none match), or None in case of an error.
+
+        Example:
+            >>> gw.get_users(GuidewireUserQueryModel(usernames=["aapplegate"]))
 
         """
 
-        next_page_url = None
+        users = self.iter_users(query=query or GuidewireUserQueryModel())
+        results = list(users)
+        if users.failed:
+            return None
 
-        while True:
-            response = self.get_users(fields=fields, filters=filters, page_size=page_size, next_page_url=next_page_url)
-            if not response or "data" not in response:
-                # Don't return None! Plain return is what we need for iterators.
-                # Natural Termination: If the generator does not yield, it behaves
-                # like an empty iterable when used in a loop or converted to a list:
-                return
+        self.logger.info("Got %d Guidewire users.", len(results))
 
-            # Yield users one at a time:
-            yield from response["data"]
-
-            # See if we have an additional result page.
-            # If not terminate the iterator and return
-            # no value.
-            next_page_url = response.get("links", {}).get("next", {}).get("href")
-            if not next_page_url:
-                # Don't return None! Plain return is what we need for iterators.
-                # Natural Termination: If the generator does not yield, it behaves
-                # like an empty iterable when used in a loop or converted to a list:
-                return
+        return results
 
     # end method definition
 
-    def get_user(self, user_id: str) -> dict:
-        """Retrieve details of a specific user.
+    def get_user(self, user_id: str, fields: list[str] | None = None) -> GuidewireUserResponseModel | None:
+        """Get a Guidewire user by its ID.
 
         Args:
             user_id (str):
-                The unique identifier of the user.
+                The ID of the user, e.g. "pc:Si6MBM-35EAhneDubeFsl".
+            fields (list[str] | None, optional):
+                The fields to read, e.g. ["*all"]. Defaults to None (the default fields).
 
         Returns:
-            dict:
-                JSON response containing user details.
-
-        Example:
-            {
-                'data': {
-                    'attributes': {
-                        'active': True,
-                        'displayName': 'Alice Applegate',
-                        'externalUser': False,
-                        'firstName': 'Alice',
-                        'groups': [{...}, {...}],
-                        'id': 'pc:Si6MBM-35EAhneDubeFsl',
-                        'lastName': 'Applegate',
-                        'organization': {
-                            'displayName': 'Enigma Fire & Casualty',
-                            'id': 'systemTables:1',
-                            'type': 'Organization',
-                            'uri': '/admin/v1/organizations/systemTables:1'
-                        },
-                        'roles': [{...}, {...}],
-                        'useOrgAddress': True,
-                        'useProducerCodeSecurity': False,
-                        'userType': {
-                            'code': 'underwriter',
-                            'name': 'Underwriter'
-                        },
-                        'username': 'aapplegate',
-                        'uwAuthorityProfiles': [{...}],
-                        'vacationStatus': {
-                            'code': 'atwork',
-                            'name': 'At work'
-                        },
-                        'workPhone': {
-                            'displayName': '213-555-8164',
-                            'number': '2135558164'
-                        }
-                    },
-                    'checksum': 'ec4710cd2af59bdc1cd7e15a18707d84',
-                    'links': {
-                        'producer-codes': {
-                            'href': '/admin/v1/users/pc:Si6MBM-35EAhneDubeFsl/producer-codes',
-                            'methods': [...]
-                        },
-                        'self': {
-                            'href': '/admin/v1/users/pc:Si6MBM-35EAhneDubeFsl',
-                            'methods': [...]
-                        }
-                    }
-                }
-            }
+            GuidewireUserResponseModel | None:
+                The user, or None if the ID is invalid or the request fails.
 
         """
 
-        request_url = self.config()["adminUrl"] + "/users/" + str(user_id)
+        if not re.fullmatch(GUIDEWIRE_ID_PATTERN, user_id or ""):
+            self.logger.error("Invalid Guidewire user ID -> '%s'!", user_id)
+            return None
 
-        return self.do_request(method="GET", url=request_url)
+        request_url = self.config()["adminUrl"] + "/users/" + user_id
+        self.logger.debug("Get Guidewire user with ID -> %s; calling -> %s", user_id, request_url)
+
+        response = self.do_request(
+            method="GET",
+            url=request_url,
+            params={"fields": ",".join(fields)} if fields else None,
+            failure_message="Failed to get Guidewire user with ID -> {}".format(user_id),
+        )
+        if response is None:
+            return None
+
+        try:
+            return GuidewireUserResponseModel.model_validate(_resource_data(response.get("data") or {}))
+        except ValidationError as validation_error:
+            self.logger.error("Cannot interpret Guidewire user -> %s; error -> %s", user_id, validation_error)
+            return None
 
     # end method definition
 
-    def update_user(self, user_id: str, user_data: dict) -> dict:
-        """Update an existing user.
+    def update_user(self, user_id: str, changes: dict, checksum: str | None = None) -> bool:
+        """Update attributes of a Guidewire user (PATCH).
 
         Args:
             user_id (str):
-                The unique identifier of the user.
-            user_data (dict):
-                Dictionary containing updated user information.
+                The ID of the user.
+            changes (dict):
+                The attributes to change - snake case or Guidewire names, validated with the field definitions of
+                GuidewireUserModel, e.g. {"email_address1": "a@b.com", "active": False}.
+            checksum (str | None, optional):
+                The checksum of the read user - Guidewire rejects the update if the user changed since. Defaults
+                to None (no check).
 
         Returns:
-            dict:
-                Response with updated user details.
+            bool:
+                True if Guidewire updated the user (or there is nothing to change), False if the ID or changes are
+                invalid or the request fails.
 
         """
 
-        request_url = self.config()["adminUrl"] + "/users/" + str(user_id)
+        if not re.fullmatch(GUIDEWIRE_ID_PATTERN, user_id or ""):
+            self.logger.error("Invalid Guidewire user ID -> '%s'!", user_id)
+            return False
 
-        return self.do_request(method="PUT", url=request_url, data=user_data)
+        try:
+            attributes = GuidewireUserModel.to_guidewire_update(changes)
+        except ValueError as value_error:
+            self.logger.error("Invalid changes for Guidewire user -> '%s'; error -> %s", user_id, value_error)
+            return False
+        if not attributes:
+            self.logger.warning("No changes given for Guidewire user -> '%s' - nothing to update.", user_id)
+            return True
+
+        body: dict = {"data": {"attributes": attributes}}
+        if checksum is not None:
+            body["data"]["checksum"] = checksum
+
+        request_url = self.config()["adminUrl"] + "/users/" + user_id
+        self.logger.debug("Update Guidewire user with ID -> %s; calling -> %s", user_id, request_url)
+
+        response = self.do_request(
+            method="PATCH",
+            url=request_url,
+            json_data=body,
+            failure_message="Failed to update Guidewire user with ID -> {}".format(user_id),
+        )
+
+        return response is not None
+
+    # end method definition
+
+    # ------------------------------------------------------------------
+    # Accounts
+    # ------------------------------------------------------------------
+
+    def iter_accounts(
+        self, query: GuidewireAccountQueryModel
+    ) -> GuidewireResourceIterator[GuidewireAccountResponseModel]:
+        """Iterate over Guidewire accounts - reading them page by page.
+
+        Args:
+            query (GuidewireAccountQueryModel):
+                The criteria (all must match), fields, sort order, page size and limit.
+
+        Returns:
+            GuidewireResourceIterator[GuidewireAccountResponseModel]:
+                The iterator over the accounts (check its 'failed' attribute afterwards).
+
+        """
+
+        return self._iter_resources(
+            url=self.config()["accountUrl"] + "/accounts",
+            query=query,
+            model=GuidewireAccountResponseModel,
+            label="accounts",
+        )
 
     # end method definition
 
     def get_accounts(
-        self,
-        fields: list | None = None,
-        filters: list | None = None,
-        page_size: int = 25,
-        next_page_url: str | None = None,
-    ) -> dict | None:
-        """Retrieve a list of accounts.
+        self, query: GuidewireAccountQueryModel | None = None
+    ) -> list[GuidewireAccountResponseModel] | None:
+        """Get Guidewire accounts as a list.
 
         Args:
-            fields (list | None, optional):
-                The list of fields in the results. If None, all default
-                fields are returned.
-                Fields for Guidewire accounts:
-                - *all = return all fields
-                - *default = return just the default list of fields
-                - *summary = return the fields defined for giving a summary
-                - *detail = details
-                - accountNumber
-                - accountHolder
-                - accountStatus
-                - businessOperationsDescription
-                - createdDate
-                - frozen
-                - id
-                - industryCode
-                - organizationType
-                - preferredCoverageCurrency
-                - preferredSettlementCurrency
-                - primaryLanguage
-                - primaryLocale
-                - primaryLocation
-                - producerCodes
-            filters (list | None, optional):
-                List of dictionaries with three keys each:
-                - "attribute" - name of the attribute to use for the filter (available attributes see above)
-                - "op" - operator:
-                    * eq - equal
-                    * ne - not equal
-                    * lt - less than - also usable for dates (before)
-                    * gt - greater than - also usable for dates (after)
-                    * le - less or equal
-                    * ge - greater or equal
-                    * in - is in list
-                    * ni - is NOT in list
-                    * sw - starts with
-                    * cn - contains
-                - "value": the value to filter for. Either literal or list of values
-            page_size (int, optional):
-                The maximum number of accounts to return. Defaults to 25.
-            next_page_url (str | None, optional):
-                The Guidewire URL to retrieve the next page of Guidewire accounts (pagination).
-                This is used for the iterator get_accounts_iterator() below.
+            query (GuidewireAccountQueryModel | None, optional):
+                The criteria (all must match), fields, sort order, page size and limit. Defaults to all accounts.
 
         Returns:
-            dict:
-                JSON response containing account data. None in case of an error.
-
-        """
-
-        if not next_page_url:
-            request_url = self.config()["accountUrl"] + "/accounts"
-
-            encoded_query = self.process_parameters(fields=fields, filters=filters, page_size=page_size)
-            if encoded_query:
-                request_url += "?" + encoded_query
-        else:
-            request_url = self.config()["restUrl"] + next_page_url
-
-        return self.do_request(method="GET", url=request_url)
-
-    # end method definition
-
-    def get_accounts_iterator(
-        self, fields: list | None = None, filters: list | None = None, page_size: int = 25
-    ) -> iter:
-        """Get an iterator object that can be used to traverse all Guidewire accounts.
-
-        Returning a generator avoids loading a large number of nodes into memory at once. Instead you
-        can iterate over the potential large list of accounts.
+            list[GuidewireAccountResponseModel] | None:
+                The accounts (an empty list if none match), or None in case of an error.
 
         Example:
-            accounts = guidewire_object.get_accounts_iterator()
-            for account in accounts:
-                logger.info("Traversing Guidewire account -> '%s'...", account.get("attributes", {}).get("displayName"))
-
-        Args:
-            fields (list | None, optional):
-                The list of fields in the results. If None, all default
-                fields are returned.
-                Fields for Guidewire accounts:
-                - *all = return all fields
-                - *default = return just the default list of fields
-                - *summary = return the fields defined for giving a summary
-                - *detail = details
-                - accountNumber
-                - accountHolder
-                - accountStatus
-                - businessOperationsDescription
-                - createdDate
-                - frozen
-                - id
-                - industryCode
-                - organizationType
-                - preferredCoverageCurrency
-                - preferredSettlementCurrency
-                - primaryLanguage
-                - primaryLocale
-                - primaryLocation
-                - producerCodes
-            filters (list | None, optional):
-                List of dictionaries with three keys each:
-                - "attribute" - name of the attribute to use for the filter (available attributes see above)
-                - "op" - operator:
-                    * eq - equal
-                    * ne - not equal
-                    * lt - less than - also usable for dates (before)
-                    * gt - greater than - also usable for dates (after)
-                    * le - less or equal
-                    * ge - greater or equal
-                    * in - is in list
-                    * ni - is NOT in list
-                    * sw - starts with
-                    * cn - contains
-                - "value": the value to filter for. Either literal or list of values
-            page_size (int, optional):
-                The maximum number of accounts to return.
-
-        Returns:
-            iter:
-                A generator yielding one Guidewire account per iteration.
-                If the REST API fails, returns no value.
+            >>> gw.get_accounts(GuidewireAccountQueryModel(account_numbers=["C000212105"]))
 
         """
 
-        next_page_url = None
+        accounts = self.iter_accounts(query=query or GuidewireAccountQueryModel())
+        results = list(accounts)
+        if accounts.failed:
+            return None
 
-        while True:
-            response = self.get_accounts(
-                fields=fields, filters=filters, page_size=page_size, next_page_url=next_page_url
-            )
-            if not response or "data" not in response:
-                # Don't return None! Plain return is what we need for iterators.
-                # Natural Termination: If the generator does not yield, it behaves
-                # like an empty iterable when used in a loop or converted to a list:
-                return
+        self.logger.info("Got %d Guidewire accounts.", len(results))
 
-            # Yield accounts one at a time:
-            yield from response["data"]
-
-            # See if we have an additional result page.
-            # If not terminate the iterator and return
-            # no value.
-            next_page_url = response.get("links", {}).get("next", {}).get("href")
-            if not next_page_url:
-                # Don't return None! Plain return is what we need for iterators.
-                # Natural Termination: If the generator does not yield, it behaves
-                # like an empty iterable when used in a loop or converted to a list:
-                return
+        return results
 
     # end method definition
 
-    def get_account(self, account_id: str) -> dict:
-        """Retrieve details of a specific account.
+    def get_account(self, account_id: str, fields: list[str] | None = None) -> GuidewireAccountResponseModel | None:
+        """Get a Guidewire account by its ID. search_accounts() finds accounts by number, name or address.
 
         Args:
             account_id (str):
-                The unique identifier of the account.
+                The ID of the account, e.g. "pc:ds:1" (not the account number).
+            fields (list[str] | None, optional):
+                The fields to read, e.g. ["*all"]. Defaults to None (the default fields).
 
         Returns:
-            dict:
-                JSON response containing account details.
+            GuidewireAccountResponseModel | None:
+                The account, or None if the ID is invalid or the request fails.
 
         """
 
-        request_url = self.config()["accountUrl"] + "/accounts/" + str(account_id)
+        if not re.fullmatch(GUIDEWIRE_ID_PATTERN, account_id or ""):
+            self.logger.error("Invalid Guidewire account ID -> '%s'!", account_id)
+            return None
 
-        return self.do_request(method="GET", url=request_url)
+        request_url = self.config()["accountUrl"] + "/accounts/" + account_id
+        self.logger.debug("Get Guidewire account with ID -> %s; calling -> %s", account_id, request_url)
+
+        response = self.do_request(
+            method="GET",
+            url=request_url,
+            params={"fields": ",".join(fields)} if fields else None,
+            failure_message="Failed to get Guidewire account with ID -> {}".format(account_id),
+        )
+        if response is None:
+            return None
+
+        try:
+            return GuidewireAccountResponseModel.model_validate(_resource_data(response.get("data") or {}))
+        except ValidationError as validation_error:
+            self.logger.error("Cannot interpret Guidewire account -> %s; error -> %s", account_id, validation_error)
+            return None
 
     # end method definition
 
-    def search_account(self, attributes: dict) -> dict:
-        """Search accounts based on its attributes.
+    def search_accounts(self, search: GuidewireAccountSearchModel | dict) -> list[GuidewireAccountResponseModel] | None:
+        """Search Guidewire accounts (account search resource).
 
         Args:
-            attributes (dict):
-                The attribute to search the value in. Possible key values:
-                * "accountNumber"
-                * "addressLine1"
-                * "addressLine2"
-                * "city"
-                * "country"
-                * "companyName"
+            search (GuidewireAccountSearchModel | dict):
+                The search criteria. A dictionary is validated against GuidewireAccountSearchModel and can use the
+                snake case or the Guidewire names, e.g. {"accountNumber": "C000212105"} or
+                {"company_name": "Armstrong and Company", "city": "Metter"}.
 
         Returns:
-            dict:
-                JSON response containing account details.
+            list[GuidewireAccountResponseModel] | None:
+                The found accounts (an empty list if none match), or None if the criteria are invalid or the
+                request fails.
+
+        """
+
+        if isinstance(search, dict):
+            try:
+                search = GuidewireAccountSearchModel.model_validate(search)
+            except ValidationError as validation_error:
+                self.logger.error("Invalid Guidewire account search; error -> %s", validation_error)
+                return None
+
+        return self._search_resources(
+            url=self.config()["accountSearchUrl"], search=search, model=GuidewireAccountResponseModel, label="accounts"
+        )
+
+    # end method definition
+
+    def create_account(self, account: GuidewireAccountModel | dict) -> GuidewireAccountResponseModel | None:
+        """Create a Guidewire account.
+
+        Args:
+            account (GuidewireAccountModel | dict):
+                The data of the new account. A dictionary is validated against GuidewireAccountModel and can use
+                the snake case or the Guidewire names; attributes that are not modelled (e.g. extension fields)
+                are set with their Guidewire name.
+
+        Returns:
+            GuidewireAccountResponseModel | None:
+                The new account (with its ID and account number), or None if the data is invalid or the request
+                fails.
 
         Example:
-            {
-                'count': 2,
-                'data': [
-                    {
-                        'attributes': {
-                            'accountHolder': {
-                                'displayName': 'Armstrong and Company',
-                                'id': 'test_pc:1',
-                                'type': 'AccountContact',
-                                'uri': '/account/v1/accounts/pc:ds:1/contacts/test_pc:1'
-                            },
-                            'accountNumber': 'C000212105',
-                            'accountStatus': {...},
-                            'businessOperationsDescription': 'business description',
-                            'createdDate': '2025-07-14T03:59:30.055Z',
-                            'frozen': False,
-                            'id': 'pc:ds:1',
-                            'industryCode': {...},
-                            'numberOfContacts': '8',
-                            'organizationType': {...},
-                            'preferredCoverageCurrency': {...},
-                            'preferredSettlementCurrency': {...},
-                            'primaryLanguage': {...},
-                            'primaryLocale': {...},
-                            'primaryLocation': {...},
-                            'producerCodes': [...]
-                        },
-                        'checksum': '2',
-                        'links': {
-                            'do-not-destroy': {...},
-                            'freeze': {...},
-                            'merge': {...},
-                            'move-policies': {...},
-                            'move-submissions': {...},
-                            'self': {...}
-                        }
-                    },
-                    {...}
-                ],
-                'links': {
-                    'first': {...},
-                    'self': {...}
-                }
-            }
+            >>> gw.create_account({"account_holder": {"contactSubtype": "Company", "companyName": "Acme", ...},
+            ...                    "producer_codes": ["pc:6"], "organization_type": "commonownership"})
 
         """
 
-        body = {"data": {"attributes": attributes}}
-
-        request_url = self.config()["accountSearchUrl"]
-
-        return self.do_request(method="POST", json_data=body, url=request_url)
-
-    # end method definition
-
-    def add_account(self, account_data: dict) -> dict:
-        """Create a new account.
-
-        Args:
-            account_data (dict):
-                Dictionary containing account information.
-
-        Returns:
-            dict:
-                JSON response with created account details.
-
-        """
+        if isinstance(account, dict):
+            try:
+                account = GuidewireAccountModel.model_validate(account)
+            except ValidationError as validation_error:
+                self.logger.error("Invalid data for a new Guidewire account; error -> %s", validation_error)
+                return None
 
         request_url = self.config()["accountUrl"] + "/accounts"
+        self.logger.debug("Create Guidewire account; calling -> %s", request_url)
 
-        return self.do_request(method="POST", url=request_url, data=account_data)
+        response = self.do_request(
+            method="POST",
+            url=request_url,
+            json_data=account.to_guidewire(),
+            failure_message="Failed to create Guidewire account",
+        )
+        if response is None:
+            return None
+
+        try:
+            return GuidewireAccountResponseModel.model_validate(_resource_data(response.get("data") or {}))
+        except ValidationError as validation_error:
+            self.logger.error("Cannot interpret the new Guidewire account; error -> %s", validation_error)
+            return None
 
     # end method definition
 
-    def update_account(self, account_id: str, account_data: dict) -> dict:
-        """Update an existing account.
+    def update_account(self, account_id: str, changes: dict, checksum: str | None = None) -> bool:
+        """Update attributes of a Guidewire account (PATCH).
 
         Args:
             account_id (str):
-                The unique identifier of the account.
-            account_data (dict):
-                Dictionary containing updated account information.
+                The ID of the account.
+            changes (dict):
+                The attributes to change - snake case or Guidewire names, validated with the field definitions of
+                GuidewireAccountModel, e.g. {"business_operations_description": "Wholesale"}.
+            checksum (str | None, optional):
+                The checksum of the read account - Guidewire rejects the update if the account changed since.
+                Defaults to None (no check).
 
         Returns:
-            dict:
-                JSON response with updated account details.
+            bool:
+                True if Guidewire updated the account (or there is nothing to change), False if the ID or changes
+                are invalid or the request fails.
 
         """
 
-        request_url = self.config()["accountUrl"] + "/accounts/" + str(account_id)
+        if not re.fullmatch(GUIDEWIRE_ID_PATTERN, account_id or ""):
+            self.logger.error("Invalid Guidewire account ID -> '%s'!", account_id)
+            return False
 
-        return self.do_request(method="PUT", url=request_url, data=account_data)
+        try:
+            attributes = GuidewireAccountModel.to_guidewire_update(changes)
+        except ValueError as value_error:
+            self.logger.error("Invalid changes for Guidewire account -> '%s'; error -> %s", account_id, value_error)
+            return False
+        if not attributes:
+            self.logger.warning("No changes given for Guidewire account -> '%s' - nothing to update.", account_id)
+            return True
+
+        body: dict = {"data": {"attributes": attributes}}
+        if checksum is not None:
+            body["data"]["checksum"] = checksum
+
+        request_url = self.config()["accountUrl"] + "/accounts/" + account_id
+        self.logger.debug("Update Guidewire account with ID -> %s; calling -> %s", account_id, request_url)
+
+        response = self.do_request(
+            method="PATCH",
+            url=request_url,
+            json_data=body,
+            failure_message="Failed to update Guidewire account with ID -> {}".format(account_id),
+        )
+
+        return response is not None
 
     # end method definition
 
-    def delete_account(self, account_id: str) -> dict:
-        """Delete an account.
+    def delete_account(self, account_id: str) -> bool:
+        """Delete a Guidewire account.
 
         Args:
             account_id (str):
-                The unique identifier of the account to delete.
+                The ID of the account.
 
         Returns:
-            dict:
-                JSON response indicating deletion success.
+            bool:
+                True if Guidewire deleted the account, False if the ID is invalid or the request fails.
 
         """
 
-        request_url = self.config()["accountUrl"] + "/accounts/" + str(account_id)
+        if not re.fullmatch(GUIDEWIRE_ID_PATTERN, account_id or ""):
+            self.logger.error("Invalid Guidewire account ID -> '%s'!", account_id)
+            return False
 
-        return self.do_request(method="DELETE", url=request_url)
+        request_url = self.config()["accountUrl"] + "/accounts/" + account_id
+        self.logger.debug("Delete Guidewire account with ID -> %s; calling -> %s", account_id, request_url)
+
+        response = self.do_request(
+            method="DELETE",
+            url=request_url,
+            failure_message="Failed to delete Guidewire account with ID -> {}".format(account_id),
+        )
+
+        return response is not None
 
     # end method definition
 
-    def get_policies(
-        self,
-        fields: list | None = None,
-        filters: list | None = None,
-        page_size: int = 25,
-        next_page_url: str | None = None,
-    ) -> dict | None:
-        """Retrieve a list of policies.
+    # ------------------------------------------------------------------
+    # Policies
+    # ------------------------------------------------------------------
+
+    def iter_policies(
+        self, query: GuidewirePolicyQueryModel
+    ) -> GuidewireResourceIterator[GuidewirePolicyResponseModel]:
+        """Iterate over Guidewire policies - reading them page by page.
 
         Args:
-            fields (list | None, optional):
-                The list of fields in the results. If None, all default
-                fields are returned.
-                Special values for Guidewire policies:
-                - *all = return all fields
-                - *default = return just the default list of fields
-                - *summary = return the fields defined for giving a summary
-                - *detail = details
-                - individual field names of the policy
-            filters (list | None, optional):
-                List of dictionaries with three keys each:
-                - "attribute" - name of the attribute to use for the filter (available attributes see above)
-                - "op" - operator:
-                    * eq - equal
-                    * ne - not equal
-                    * lt - less than - also usable for dates (before)
-                    * gt - greater than - also usable for dates (after)
-                    * le - less or equal
-                    * ge - greater or equal
-                    * in - is in list
-                    * ni - is NOT in list
-                    * sw - starts with
-                    * cn - contains
-                - "value": the value to filter for. Either literal or list of values
-            page_size (int, optional):
-                The maximum number of policies to return.
-            next_page_url (str | None, optional):
-                The Guidewire URL to retrieve the next page of Guidewire policies (pagination).
-                This is used for the iterator get_policies_iterator() below. Default is None for the initial call.
+            query (GuidewirePolicyQueryModel):
+                The criteria (all must match), fields, sort order, page size and limit.
 
         Returns:
-            dict | None:
-                JSON response containing policy data.
+            GuidewireResourceIterator[GuidewirePolicyResponseModel]:
+                The iterator over the policies (check its 'failed' attribute afterwards).
 
         """
 
-        if not next_page_url:
-            request_url = self.config()["policyUrl"] + "/policies"
-
-            encoded_query = self.process_parameters(fields=fields, filters=filters, page_size=page_size)
-            if encoded_query:
-                request_url += "?" + encoded_query
-        else:
-            request_url = self.config()["restUrl"] + next_page_url
-
-        return self.do_request(method="GET", url=request_url)
+        return self._iter_resources(
+            url=self.config()["policyUrl"] + "/policies",
+            query=query,
+            model=GuidewirePolicyResponseModel,
+            label="policies",
+        )
 
     # end method definition
 
-    def get_policies_iterator(
-        self, fields: list | None = None, filters: list | None = None, page_size: int = 25
-    ) -> iter:
-        """Get an iterator object that can be used to traverse all Guidewire policies.
+    def get_policies(self, query: GuidewirePolicyQueryModel | None = None) -> list[GuidewirePolicyResponseModel] | None:
+        """Get Guidewire policies as a list.
 
-        Returning a generator avoids loading a large number of nodes into memory at once. Instead you
-        can iterate over the potential large list of policies.
+        Args:
+            query (GuidewirePolicyQueryModel | None, optional):
+                The criteria (all must match), fields, sort order, page size and limit. Defaults to all policies.
+
+        Returns:
+            list[GuidewirePolicyResponseModel] | None:
+                The policies (an empty list if none match), or None in case of an error.
+
+        """
+
+        policies = self.iter_policies(query=query or GuidewirePolicyQueryModel())
+        results = list(policies)
+        if policies.failed:
+            return None
+
+        self.logger.info("Got %d Guidewire policies.", len(results))
+
+        return results
+
+    # end method definition
+
+    def get_policy(self, policy_id: str, fields: list[str] | None = None) -> GuidewirePolicyResponseModel | None:
+        """Get a Guidewire policy by its ID. search_policies() finds policies by number, insured or address.
+
+        Args:
+            policy_id (str):
+                The ID of the policy, e.g. "pc:Sn09Itxh7Btpc8izhUrtc" (not the policy number).
+            fields (list[str] | None, optional):
+                The fields to read, e.g. ["*all"]. Defaults to None (the default fields).
+
+        Returns:
+            GuidewirePolicyResponseModel | None:
+                The policy, or None if the ID is invalid or the request fails.
+
+        """
+
+        if not re.fullmatch(GUIDEWIRE_ID_PATTERN, policy_id or ""):
+            self.logger.error("Invalid Guidewire policy ID -> '%s'!", policy_id)
+            return None
+
+        request_url = self.config()["policyUrl"] + "/policies/" + policy_id
+        self.logger.debug("Get Guidewire policy with ID -> %s; calling -> %s", policy_id, request_url)
+
+        response = self.do_request(
+            method="GET",
+            url=request_url,
+            params={"fields": ",".join(fields)} if fields else None,
+            failure_message="Failed to get Guidewire policy with ID -> {}".format(policy_id),
+        )
+        if response is None:
+            return None
+
+        try:
+            return GuidewirePolicyResponseModel.model_validate(_resource_data(response.get("data") or {}))
+        except ValidationError as validation_error:
+            self.logger.error("Cannot interpret Guidewire policy -> %s; error -> %s", policy_id, validation_error)
+            return None
+
+    # end method definition
+
+    def search_policies(self, search: GuidewirePolicySearchModel | dict) -> list[GuidewirePolicyResponseModel] | None:
+        """Search Guidewire policies (policy search resource).
+
+        Args:
+            search (GuidewirePolicySearchModel | dict):
+                The search criteria. A dictionary is validated against GuidewirePolicySearchModel and can use the
+                snake case or the Guidewire names, e.g. {"policyNumber": "5050680845"} or
+                {"company_name": "Armstrong and Company", "state": "GA"}.
+
+        Returns:
+            list[GuidewirePolicyResponseModel] | None:
+                The found policies (an empty list if none match), or None if the criteria are invalid or the
+                request fails.
 
         Example:
-            policies = guidewire_object.get_policies_iterator()
-            for policy in policies:
-                logger.info("Traversing Guidewire policy -> '%s'...", policy.get("attributes", {}).get("displayName"))
-
-        Args:
-            fields (list | None, optional):
-                The list of fields in the results. If None, all default
-                fields are returned.
-                Special values for Guidewire policies:
-                - *all = return all fields
-                - *default = return just the default list of fields
-                - *summary = return the fields defined for giving a summary
-                - *detail = details
-                - individual field names of the policy
-            filters (list | None, optional):
-                List of dictionaries with three keys each:
-                - "attribute" - name of the attribute to use for the filter (available attributes see above)
-                - "op" - operator:
-                    * eq - equal
-                    * ne - not equal
-                    * lt - less than - also usable for dates (before)
-                    * gt - greater than - also usable for dates (after)
-                    * le - less or equal
-                    * ge - greater or equal
-                    * in - is in list
-                    * ni - is NOT in list
-                    * sw - starts with
-                    * cn - contains
-                - "value": the value to filter for. Either literal or list of values
-            page_size (int, optional):
-                The maximum number of policies to return.
-
-        Returns:
-            iter:
-                A generator yielding one Guidewire policy per iteration.
-                If the REST API fails, returns no value.
+            >>> policies = gw.search_policies({"company_name": "Armstrong and Company"})
+            >>> [p.policy_number for p in policies or [] if p.get_field("product.id") == "Manual"]
 
         """
 
-        next_page_url = None
+        if isinstance(search, dict):
+            try:
+                search = GuidewirePolicySearchModel.model_validate(search)
+            except ValidationError as validation_error:
+                self.logger.error("Invalid Guidewire policy search; error -> %s", validation_error)
+                return None
 
-        while True:
-            response = self.get_policies(
-                fields=fields, filters=filters, page_size=page_size, next_page_url=next_page_url
-            )
-            if not response or "data" not in response:
-                # Don't return None! Plain return is what we need for iterators.
-                # Natural Termination: If the generator does not yield, it behaves
-                # like an empty iterable when used in a loop or converted to a list:
-                return
-
-            # Yield policies one at a time:
-            yield from response["data"]
-
-            # See if we have an additional result page.
-            # If not terminate the iterator and return
-            # no value.
-            next_page_url = response.get("links", {}).get("next", {}).get("href")
-            if not next_page_url:
-                # Don't return None! Plain return is what we need for iterators.
-                # Natural Termination: If the generator does not yield, it behaves
-                # like an empty iterable when used in a loop or converted to a list:
-                return
+        return self._search_resources(
+            url=self.config()["policySearchUrl"], search=search, model=GuidewirePolicyResponseModel, label="policies"
+        )
 
     # end method definition
 
-    def search_policy(
-        self,
-        attributes: dict,
-        filter_field: str | None = None,
-        filter_value: str | None = None,
-    ) -> dict:
-        """Search a specific policy based on its attributes.
+    # ------------------------------------------------------------------
+    # Claims
+    # ------------------------------------------------------------------
 
-        See: https://docs.guidewire.com/cloud/pc/202407/apiref/generated/Policy%20API/search-policies--post
+    def iter_claims(self, query: GuidewireClaimQueryModel) -> GuidewireResourceIterator[GuidewireClaimResponseModel]:
+        """Iterate over Guidewire claims (the claim infos resource) - reading them page by page.
 
         Args:
-            attributes (dict):
-                The attribute to search the value in. Possible key values:
-                * "policyNumber" (str)
-                * "city" (str)
-                * "state" (dict with keys "code", "name"), e.g. {"code": "GA", "name": "Georgia"}
-                * "country" (str)
-                * "postalCode" (str)
-                * "street" (str)
-                * "companyName" (str)
-                * "firstName" (str)
-                * "lastName" (str)
-                * "officialId" (str)
-            filter_field (str | None, optional):
-                Additional policy attribute used to filter the results.
-            filter_value (str | None, optional):
-                Value that filter_field must equal.
+            query (GuidewireClaimQueryModel):
+                The criteria (all must match), fields, sort order, page size and limit.
 
         Returns:
-            dict:
-                JSON response containing policy details.
-
-        Example:
-            {
-                'count': 1,
-                'data': [
-                    {
-                        'attributes': {
-                            'accountNumber': 'C000212105',
-                            'effectiveDate': '2025-07-14T04:01:00.000Z',
-                            'expirationDate': '2026-07-14T04:01:00.000Z',
-                            'insuredName': 'Armstrong and Company',
-                            'policyAddress': '142 Central Ave, Metter, GA 30439',
-                            'policyId': 'pc:Sn09Itxh7Btpc8izhUrtc',
-                            'policyNumber': '5050680845',
-                            'producerOfRecordName': 'Armstrong and Company',
-                            'producerOfServiceName': 'Armstrong and Company',
-                            'product': {
-                                'displayName': 'Manual Products',
-                                'id': 'Manual'
-                            }
-                        },
-                        'links': {...}
-                    }
-                ],
-                'links': {
-                    'first': {'href': '/policy/v1/search/policies', 'methods': ['post']},
-                    'self': {'href': '/policy/v1/search/policies', 'methods': ['post']}
-                }
-            }
+            GuidewireResourceIterator[GuidewireClaimResponseModel]:
+                The iterator over the claims (check its 'failed' attribute afterwards).
 
         """
 
-        body = {"data": {"attributes": attributes}}
-
-        request_url = self.config()["policySearchUrl"]
-
-        response = self.do_request(method="POST", json_data=body, url=request_url)
-        policies = response.get("data", [])
-        if filter_field and filter_value is not None and isinstance(policies, list):
-            response["data"] = [
-                policy for policy in policies if policy.get("attributes", {}).get(filter_field) == filter_value
-            ]
-            response["count"] = len(response["data"])
-
-        return response
+        return self._iter_resources(
+            url=self.config()["claimUrl"] + "/claim-infos",
+            query=query,
+            model=GuidewireClaimResponseModel,
+            label="claims",
+        )
 
     # end method definition
 
-    def get_claims(
-        self,
-        fields: list | None = None,
-        filters: list | None = None,
-        page_size: int = 25,
-        next_page_url: str | None = None,
-    ) -> dict | None:
-        """Retrieve a list of claims.
+    def get_claims(self, query: GuidewireClaimQueryModel | None = None) -> list[GuidewireClaimResponseModel] | None:
+        """Get Guidewire claims (claim infos) as a list.
 
         Args:
-            fields (list | None, optional):
-                The list of fields in the results. If None, all default
-                fields are returned.
-                Special values for Guidewire claims:
-                - *all = return all fields
-                - *default = return just the default list of fields
-                - *summary = return the fields defined for giving a summary
-                - *detail = details
-                - individual field names of the claim
-            filters (list | None, optional):
-                List of dictionaries with three keys each:
-                - "attribute" - name of the attribute to use for the filter (available attributes see above)
-                - "op" - operator:
-                    * eq - equal
-                    * ne - not equal
-                    * lt - less than - also usable for dates (before)
-                    * gt - greater than - also usable for dates (after)
-                    * le - less or equal
-                    * ge - greater or equal
-                    * in - is in list
-                    * ni - is NOT in list
-                    * sw - starts with
-                    * cn - contains
-                - "value": the value to filter for. Either literal or list of values
-            page_size (int, optional):
-                The maximum number of claims to return.
-            next_page_url (str, optional):
-                The Guidewire URL to retrieve the next page of Guidewire claims (pagination).
-                This is used for the iterator get_claims_iterator() below.
+            query (GuidewireClaimQueryModel | None, optional):
+                The criteria (all must match), fields, sort order, page size and limit. Defaults to all claims.
 
         Returns:
-            dict | None:
-                JSON response containing claim data.
+            list[GuidewireClaimResponseModel] | None:
+                The claims (an empty list if none match), or None in case of an error.
 
         """
 
-        if not next_page_url:
-            request_url = self.config()["claimUrl"] + "/claim-infos"
+        claims = self.iter_claims(query=query or GuidewireClaimQueryModel())
+        results = list(claims)
+        if claims.failed:
+            return None
 
-            encoded_query = self.process_parameters(fields=fields, filters=filters, page_size=page_size)
-            if encoded_query:
-                request_url += "?" + encoded_query
-        else:
-            request_url = self.config()["restUrl"] + next_page_url
+        self.logger.info("Got %d Guidewire claims.", len(results))
 
-        return self.do_request(method="GET", url=request_url)
+        return results
 
     # end method definition
 
-    def get_claims_iterator(self, fields: list | None = None, filters: list | None = None, page_size: int = 25) -> iter:
-        """Get an iterator object that can be used to traverse all Guidewire claims.
-
-        Returning a generator avoids loading a large number of nodes into memory at once. Instead you
-        can iterate over the potential large list of claims.
-
-        Example:
-            claims = guidewire_object.get_claims_iterator()
-            for claim in claims:
-                logger.info("Traversing Guidewire claim -> '%s'...", claim.get("attributes", {}).get("displayName"))
-
-        Args:
-            fields (list | None, optional):
-                The list of fields in the results. If None, all default
-                fields are returned.
-                Special values for Guidewire claims:
-                - *all = return all fields
-                - *default = return just the default list of fields
-                - *summary = return the fields defined for giving a summary
-                - *detail = details
-                - individual field names of the claim
-            filters (list | None, optional):
-                List of dictionaries with three keys each:
-                - "attribute" - name of the attribute to use for the filter (available attributes see above)
-                - "op" - operator:
-                    * eq - equal
-                    * ne - not equal
-                    * lt - less than - also usable for dates (before)
-                    * gt - greater than - also usable for dates (after)
-                    * le - less or equal
-                    * ge - greater or equal
-                    * in - is in list
-                    * ni - is NOT in list
-                    * sw - starts with
-                    * cn - contains
-                - "value": the value to filter for. Either literal or list of values
-            page_size (int, optional):
-                The maximum number of claims to return.
-
-        Returns:
-            iter:
-                A generator yielding one Guidewire claim per iteration.
-                If the REST API fails, returns no value.
-
-        """
-
-        next_page_url = None
-
-        while True:
-            response = self.get_claims(fields=fields, filters=filters, page_size=page_size, next_page_url=next_page_url)
-            if not response or "data" not in response:
-                # Don't return None! Plain return is what we need for iterators.
-                # Natural Termination: If the generator does not yield, it behaves
-                # like an empty iterable when used in a loop or converted to a list:
-                return
-
-            # Yield claims one at a time:
-            yield from response["data"]
-
-            # See if we have an additional result page.
-            # If not terminate the iterator and return
-            # no value.
-            next_page_url = response.get("links", {}).get("next", {}).get("href")
-            if not next_page_url:
-                # Don't return None! Plain return is what we need for iterators.
-                # Natural Termination: If the generator does not yield, it behaves
-                # like an empty iterable when used in a loop or converted to a list:
-                return
-
-    # end method definition
-
-    def get_claim(self, claim_id: str) -> dict:
-        """Retrieve details of a specific claim.
+    def get_claim(self, claim_id: str, fields: list[str] | None = None) -> GuidewireClaimResponseModel | None:
+        """Get a Guidewire claim by its ID. search_claims() finds claims by number, policy or insured.
 
         Args:
             claim_id (str):
-                The unique identifier of the claim.
+                The ID of the claim (not the claim number).
+            fields (list[str] | None, optional):
+                The fields to read, e.g. ["*all"]. Defaults to None (the default fields).
 
         Returns:
-            dict:
-                JSON response containing claim details.
+            GuidewireClaimResponseModel | None:
+                The claim, or None if the ID is invalid or the request fails.
 
         """
 
-        request_url = self.config()["claimUrl"] + "/claims/" + str(claim_id)
+        if not re.fullmatch(GUIDEWIRE_ID_PATTERN, claim_id or ""):
+            self.logger.error("Invalid Guidewire claim ID -> '%s'!", claim_id)
+            return None
 
-        return self.do_request(method="GET", url=request_url)
+        request_url = self.config()["claimUrl"] + "/claims/" + claim_id
+        self.logger.debug("Get Guidewire claim with ID -> %s; calling -> %s", claim_id, request_url)
+
+        response = self.do_request(
+            method="GET",
+            url=request_url,
+            params={"fields": ",".join(fields)} if fields else None,
+            failure_message="Failed to get Guidewire claim with ID -> {}".format(claim_id),
+        )
+        if response is None:
+            return None
+
+        try:
+            return GuidewireClaimResponseModel.model_validate(_resource_data(response.get("data") or {}))
+        except ValidationError as validation_error:
+            self.logger.error("Cannot interpret Guidewire claim -> %s; error -> %s", claim_id, validation_error)
+            return None
 
     # end method definition
 
-    def search_claim(self, attributes: dict) -> dict:
-        """Search a specific claim based on its attributes.
+    def search_claims(self, search: GuidewireClaimSearchModel | dict) -> list[GuidewireClaimResponseModel] | None:
+        """Search Guidewire claims (claim search resource).
 
         Args:
-            attributes (dict):
-                The attribute to search the value in. Possible key values:
-                * TBD
+            search (GuidewireClaimSearchModel | dict):
+                The search criteria. A dictionary is validated against GuidewireClaimSearchModel and can use the
+                snake case or the Guidewire names, e.g. {"claimNumber": "235-53-365870"}.
 
         Returns:
-            dict:
-                JSON response containing claim details.
+            list[GuidewireClaimResponseModel] | None:
+                The found claims (an empty list if none match), or None if the criteria are invalid or the request
+                fails.
 
         """
 
-        body = {"data": {"attributes": attributes}}
+        if isinstance(search, dict):
+            try:
+                search = GuidewireClaimSearchModel.model_validate(search)
+            except ValidationError as validation_error:
+                self.logger.error("Invalid Guidewire claim search; error -> %s", validation_error)
+                return None
 
-        request_url = self.config()["claimSearchUrl"]
-
-        return self.do_request(method="POST", json_data=body, url=request_url)
+        return self._search_resources(
+            url=self.config()["claimSearchUrl"], search=search, model=GuidewireClaimResponseModel, label="claims"
+        )
 
     # end method definition
 
-    def add_claim(self, claim_data: dict) -> dict:
-        """Create a new claim.
+    def create_claim(self, claim: GuidewireClaimModel | dict) -> GuidewireClaimResponseModel | None:
+        """Create a Guidewire claim (first notice of loss).
 
         Args:
-            claim_data (dict):
-                Dictionary containing claim information.
+            claim (GuidewireClaimModel | dict):
+                The data of the new claim. A dictionary is validated against GuidewireClaimModel and can use the
+                snake case or the Guidewire names; attributes that are not modelled (e.g. extension fields) are
+                set with their Guidewire name.
 
         Returns:
-            dict:
-                JSON response with created claim details.
+            GuidewireClaimResponseModel | None:
+                The new claim, or None if the data is invalid or the request fails.
+
+        Example:
+            >>> gw.create_claim({"policy_number": "5050680845", "loss_date": "2026-11-30T10:00:00Z",
+            ...                  "loss_cause": "vehcollision", "description": "Rear-end collision"})
 
         """
+
+        if isinstance(claim, dict):
+            try:
+                claim = GuidewireClaimModel.model_validate(claim)
+            except ValidationError as validation_error:
+                self.logger.error("Invalid data for a new Guidewire claim; error -> %s", validation_error)
+                return None
 
         request_url = self.config()["claimUrl"] + "/claims"
+        self.logger.debug("Create Guidewire claim for policy -> '%s'; calling -> %s", claim.policy_number, request_url)
 
-        return self.do_request(method="POST", url=request_url, data=claim_data)
+        response = self.do_request(
+            method="POST",
+            url=request_url,
+            json_data=claim.to_guidewire(),
+            failure_message="Failed to create Guidewire claim for policy -> '{}'".format(claim.policy_number),
+        )
+        if response is None:
+            return None
 
-    # end method definition
-
-    def update_claim(self, claim_id: str, claim_data: dict) -> dict:
-        """Update an existing claim.
-
-        Args:
-            claim_id (str):
-                The unique identifier of the claim.
-            claim_data (dict):
-                Dictionary containing updated claim information.
-
-        Returns:
-            dict:
-                Response with updated claim details.
-
-        """
-
-        request_url = self.config()["claimUrl"] + "/claims/" + str(claim_id)
-
-        return self.do_request(method="PUT", url=request_url, data=claim_data)
+        try:
+            return GuidewireClaimResponseModel.model_validate(_resource_data(response.get("data") or {}))
+        except ValidationError as validation_error:
+            self.logger.error("Cannot interpret the new Guidewire claim; error -> %s", validation_error)
+            return None
 
     # end method definition
 
-    def delete_claim(self, claim_id: str) -> dict:
-        """Delete a claim.
+    def update_claim(self, claim_id: str, changes: dict, checksum: str | None = None) -> bool:
+        """Update attributes of a Guidewire claim (PATCH).
 
         Args:
             claim_id (str):
-                The unique identifier of the claim to delete.
+                The ID of the claim.
+            changes (dict):
+                The attributes to change - snake case or Guidewire names, validated with the field definitions of
+                GuidewireClaimModel, e.g. {"description": "Updated description"}.
+            checksum (str | None, optional):
+                The checksum of the read claim - Guidewire rejects the update if the claim changed since. Defaults
+                to None (no check).
 
         Returns:
-            dict:
-                Response indicating deletion success.
+            bool:
+                True if Guidewire updated the claim (or there is nothing to change), False if the ID or changes are
+                invalid or the request fails.
 
         """
 
-        request_url = self.config()["claimUrl"] + "/claims/" + str(claim_id)
+        if not re.fullmatch(GUIDEWIRE_ID_PATTERN, claim_id or ""):
+            self.logger.error("Invalid Guidewire claim ID -> '%s'!", claim_id)
+            return False
 
-        return self.do_request(method="DELETE", url=request_url)
+        try:
+            attributes = GuidewireClaimModel.to_guidewire_update(changes)
+        except ValueError as value_error:
+            self.logger.error("Invalid changes for Guidewire claim -> '%s'; error -> %s", claim_id, value_error)
+            return False
+        if not attributes:
+            self.logger.warning("No changes given for Guidewire claim -> '%s' - nothing to update.", claim_id)
+            return True
+
+        body: dict = {"data": {"attributes": attributes}}
+        if checksum is not None:
+            body["data"]["checksum"] = checksum
+
+        request_url = self.config()["claimUrl"] + "/claims/" + claim_id
+        self.logger.debug("Update Guidewire claim with ID -> %s; calling -> %s", claim_id, request_url)
+
+        response = self.do_request(
+            method="PATCH",
+            url=request_url,
+            json_data=body,
+            failure_message="Failed to update Guidewire claim with ID -> {}".format(claim_id),
+        )
+
+        return response is not None
+
+    # end method definition
+
+    def delete_claim(self, claim_id: str) -> bool:
+        """Delete a Guidewire claim.
+
+        Args:
+            claim_id (str):
+                The ID of the claim.
+
+        Returns:
+            bool:
+                True if Guidewire deleted the claim, False if the ID is invalid or the request fails.
+
+        """
+
+        if not re.fullmatch(GUIDEWIRE_ID_PATTERN, claim_id or ""):
+            self.logger.error("Invalid Guidewire claim ID -> '%s'!", claim_id)
+            return False
+
+        request_url = self.config()["claimUrl"] + "/claims/" + claim_id
+        self.logger.debug("Delete Guidewire claim with ID -> %s; calling -> %s", claim_id, request_url)
+
+        response = self.do_request(
+            method="DELETE",
+            url=request_url,
+            failure_message="Failed to delete Guidewire claim with ID -> {}".format(claim_id),
+        )
+
+        return response is not None
 
     # end method definition

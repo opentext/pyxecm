@@ -1,23 +1,68 @@
-"""SuccessFactors Module to interact with the SuccessFactors API.
+"""SuccessFactors module to read and update users and employees of SAP SuccessFactors (OData V2 API).
 
-See:
-https://community.sap.com/t5/enterprise-resource-planning-blogs-by-members/how-to-initiate-an-oauth-connection-to-successfactors-employee-central/ba-p/13332388
-https://help.sap.com/docs/SAP_SUCCESSFACTORS_PLATFORM/d599f15995d348a1b45ba5603e2aba9b/78b1d8aac783455684a7de7a8a5b0c04.html
+APIs used (all through do_request(), the one place that talks to SuccessFactors):
+* OData V2 API (<as_url>/User, /UserAccount, /PerPerson, /PerPersonal, /PerEmail, /Country, /upsert, $metadata).
+See https://help.sap.com/docs/SAP_SUCCESSFACTORS_PLATFORM/d599f15995d348a1b45ba5603e2aba9b.
+
+Login (see SuccessFactors.authenticate()): OAuth2 with a SAML assertion from the SuccessFactors IdP
+(see https://community.sap.com/t5/enterprise-resource-planning-blogs-by-members/how-to-initiate-an-oauth-connection-to-successfactors-employee-central/ba-p/13332388).
+
+Entities and models (see successfactors_models.py):
+* The list methods take a query model with the criteria (they become an OData $filter) and return typed
+  entities:
+      get_<objects>(query)    -> list[SuccessFactors<Object>ResponseModel] | None   (all matching entities)
+      iter_<objects>(query)   -> SuccessFactorsRecordIterator[...]                  (page by page; see 'failed')
+  for users and employees (Employee Central person entities).
+* get_user(id), get_user_account(username) and get_country(code) read one entity; update_user() and
+  update_user_email() change a user.
+* The response models type the standard properties and keep all other properties - custom fields included -
+  as they are (SuccessFactorsResponseModel.get_field()).
+
+Errors: the methods don't raise for SuccessFactors or connection errors. Read methods return None (iterators set
+'failed'), write methods False; the reason is logged. Invalid query criteria are rejected when the query model
+is created (pydantic.ValidationError, a ValueError).
+
+Example:
+    >>> sf = SuccessFactors(base_url="https://apisalesdemo2.successfactors.eu", as_url=".../odata/v2/", ...)
+    >>> account = sf.get_user_account("twalker")
+    >>> sf.update_user(account.person_id_external, {"email": "twalker@example.com"})
+
 """
 
 __author__ = "Dr. Marc Diefenbruch"
-__copyright__ = "Copyright (C) 2024-2025, OpenText"
+__copyright__ = "Copyright (C) 2024-2026, OpenText"
 __credits__ = ["Kai-Philip Gatzweiler"]
 __maintainer__ = "Dr. Marc Diefenbruch"
 __email__ = "mdiefenb@opentext.com"
 
 import json
 import logging
+import re
 import time
 import urllib.parse
+from collections.abc import Iterator
 
 import requests
 import xmltodict
+from pydantic import BaseModel, ValidationError
+
+from .successfactors_models import (
+    SUCCESSFACTORS_NAME_PATTERN,
+    SuccessFactorsCountryResponseModel,
+    SuccessFactorsEmailResponseModel,
+    SuccessFactorsEmployeeQueryModel,
+    SuccessFactorsPersonalResponseModel,
+    SuccessFactorsPersonResponseModel,
+    SuccessFactorsRecordResponseModel,
+    SuccessFactorsResponseModel,
+    SuccessFactorsUserAccountResponseModel,
+    SuccessFactorsUserModel,
+    SuccessFactorsUserQueryModel,
+    SuccessFactorsUserResponseModel,
+    odata_string,
+)
+
+__all__ = ["SuccessFactors", "SuccessFactorsRecordIterator"]
 
 default_logger = logging.getLogger("pyxecm_customizer.sucessfactors")
 
@@ -30,6 +75,76 @@ REQUEST_TIMEOUT = 60.0
 REQUEST_MAX_RETRIES = 5
 REQUEST_RETRY_DELAY = 60.0
 REQUEST_RETRY_STATUS_CODES = (429, 500, 502, 503, 504)
+
+# The response models of the Employee Central entities of SuccessFactors.get_employees() (others: a generic model).
+EMPLOYEE_MODELS: dict[str, type[SuccessFactorsResponseModel]] = {
+    "PerPerson": SuccessFactorsPersonResponseModel,
+    "PerPersonal": SuccessFactorsPersonalResponseModel,
+    "PerEmail": SuccessFactorsEmailResponseModel,
+}
+
+
+class _SuccessFactorsReadError(Exception):
+    """Internal signal that reading entities failed (the error has been logged already)."""
+
+
+def _failed_read() -> Iterator:
+    """Return the entities of a read that already failed (a SuccessFactorsRecordIterator sets 'failed' on first use)."""
+
+    raise _SuccessFactorsReadError
+    yield  # pragma: no cover - makes this function a generator
+
+
+class SuccessFactorsRecordIterator[T](Iterator[T]):
+    """Iterator over SuccessFactors entities (e.g. users), read page by page while iterating.
+
+    SuccessFactors returns lists in pages (server-side paging) - only one page is held in memory at a time.
+    Errors are logged and end the iteration; afterwards the attribute 'failed' tells whether the iteration ended
+    because of an error (True) or because all entities have been read (False).
+
+    Example:
+        >>> users = sf.iter_users(SuccessFactorsUserQueryModel(departments=["Sales"]))
+        >>> for user in users:
+        ...     print(user.username, user.email)
+        >>> if users.failed:
+        ...     print("Not all users could be read!")
+
+    """
+
+    def __init__(self, records: Iterator[T]) -> None:
+        """Initialize the iterator.
+
+        Args:
+            records (Iterator[T]):
+                The underlying generator that reads the entities page by page.
+
+        """
+
+        self._records = records
+        self.failed = False
+
+    # end method definition
+
+    def __next__(self) -> T:
+        """Return the next entity (reading the next page from SuccessFactors if required).
+
+        Returns:
+            T:
+                The next entity.
+
+        Raises:
+            StopIteration:
+                If all entities have been read or an error occurred (see 'failed').
+
+        """
+
+        try:
+            return next(self._records)
+        except _SuccessFactorsReadError:
+            self.failed = True
+            raise StopIteration from None
+
+    # end method definition
 
 
 class SuccessFactors:
@@ -86,7 +201,7 @@ class SuccessFactors:
 
         # Set the authentication endpoints and credentials
         successfactors_config["baseUrl"] = base_url
-        successfactors_config["asUrl"] = as_url
+        successfactors_config["asUrl"] = as_url.rstrip("/") + "/"  # the entity set is appended
         successfactors_config["clientId"] = client_id
         successfactors_config["clientSecret"] = client_secret
         successfactors_config["username"] = username.split("@", maxsplit=1)[
@@ -205,6 +320,7 @@ class SuccessFactors:
         headers: dict | None = None,
         data: dict | None = None,
         json_data: dict | None = None,
+        params: dict | None = None,
         timeout: float = REQUEST_TIMEOUT,
         show_error: bool = True,
         show_warning: bool = False,
@@ -232,6 +348,8 @@ class SuccessFactors:
                 The request payload sent as form data. Defaults to None.
             json_data (dict | None, optional):
                 The request payload sent as JSON. Defaults to None.
+            params (dict | None, optional):
+                The query parameters (e.g. the OData query options). Defaults to None.
             timeout (float, optional):
                 The timeout for the request in seconds. Defaults to REQUEST_TIMEOUT.
             show_error (bool, optional):
@@ -265,6 +383,7 @@ class SuccessFactors:
         """
 
         retries = 0
+        reauthenticated = False
         message = failure_message or "request"
 
         while True:
@@ -275,6 +394,7 @@ class SuccessFactors:
                     headers=headers,
                     data=data,
                     json=json_data,
+                    params=params,
                     timeout=timeout,
                 )
             except requests.exceptions.Timeout:
@@ -336,6 +456,14 @@ class SuccessFactors:
                     if parse_request_response:
                         return self.parse_request_response(response_object=response)
                     return response
+
+                # An expired access token - re-authenticate once and repeat the request:
+                if response.status_code == 401 and headers and "Authorization" in headers and not reauthenticated:
+                    self.logger.debug("SuccessFactors session has expired - try to re-authenticate...")
+                    reauthenticated = True
+                    if self.authenticate(revalidate=True):
+                        headers = {**headers, "Authorization": "Bearer {}".format(self._access_token)}
+                        continue
 
                 if response.status_code not in retry_status_codes:
                     if show_error:
@@ -438,101 +566,6 @@ class SuccessFactors:
 
     # end method definition
 
-    def exist_result_item(self, response: dict, key: str, value: str) -> bool:
-        """Check existence of key / value pair in the response properties of a SuccessFactors API call.
-
-        Args:
-            response (dict):
-                REST response from a SuccessFactors API call
-            key (str):
-                The property name (key).
-            value (str):
-                The value to find in the item with the matching key.
-
-        Returns:
-            bool:
-                True if the value was found, False otherwise
-
-        """
-
-        if not response:
-            return False
-
-        if "d" in response:
-            data = response["d"]
-            if key not in data:
-                return False
-            if value == data[key]:
-                return True
-        else:
-            if key not in response:
-                return False
-            if value == response[key]:
-                return True
-
-        return False
-
-    # end method definition
-
-    def get_result_value(
-        self,
-        response: dict,
-        key: str,
-        index: int = 0,
-    ) -> str | None:
-        """Get value of a result property with a given key of a SuccessFactors API call.
-
-        Args:
-            response (dict):
-                REST response from a SuccessFactors REST Call
-            key (str):
-                The property name (key).
-            index (int, optional):
-                Index to use (1st element has index 0).
-                Defaults to 0.
-
-        Returns:
-            str | None:
-                The value for the key, None if not found.
-
-        """
-
-        if not response or "d" not in response:
-            return None
-
-        data = response["d"]
-
-        # list response types are wrapped in a "results" element
-        # which is of type list
-        if "results" in data:
-            results = data["results"]
-            if not results or not isinstance(results, list):
-                return None
-            try:
-                value = results[index][key]
-            except IndexError:
-                self.logger.error(
-                    "Index error with index -> %s and key -> %s",
-                    str(index),
-                    key,
-                )
-                return None
-            except KeyError:
-                self.logger.error(
-                    "Key error with index -> %s and key -> %s",
-                    str(index),
-                    key,
-                )
-                return None
-        else:  # simple response - try to find key in response directly:
-            if key not in data:
-                return None
-            value = data[key]
-
-        return value
-
-    # end method definition
-
     def get_saml_assertion(self) -> str | None:
         """Get SAML Assertion for SuccessFactors authentication.
 
@@ -610,7 +643,7 @@ class SuccessFactors:
             request_url,
         )
 
-        authenticate_post_body = self.credentials()
+        authenticate_post_body = dict(self.credentials())  # don't store the assertion in the configuration
         authenticate_post_body["assertion"] = self._assertion
 
         self._access_token = None
@@ -638,443 +671,400 @@ class SuccessFactors:
 
     # end method definition
 
-    def get_country(self, code: str = "") -> dict | None:
-        """Get information for a country / countries.
-
-        Args:
-            code (str, optional):
-                3 character code for country selection, like "USA"
-
-        Returns:
-            dict | None:
-                Country details
-
-        """
-
-        if not self._access_token and not self.authenticate():
-            return None
-
-        request_url = (
-            self.config()["asUrl"]
-            + "Country(code='{}')".format(
-                code,
-            )
-            if code
-            else self.config()["asUrl"] + "Country"
-        )
-
-        request_header = self.request_header()
-
-        response = self.do_request(
-            url=request_url,
-            method="GET",
-            headers=request_header,
-            timeout=REQUEST_TIMEOUT,
-            failure_message="Failed to retrieve country data",
-        )
-        return response
-
-    # end method definition
-
-    def get_user(
+    def _iter_records[T: BaseModel](
         self,
-        user_id: str = "",  # this is NOT the username but really an ID like 106020
-        field_name: str = "",
-        field_value: str = "",
-        field_operation: str = "eq",
-        max_results: int = 1,
-    ) -> dict | None:
-        """Get information for a SuccessFactors user account.
+        entity: str,
+        params: dict[str, str],
+        model: type[T],
+        label: str,
+        limit: int | None = None,
+    ) -> SuccessFactorsRecordIterator[T]:
+        """Return an iterator over the entities of an entity set, read page by page.
 
-        Inactive users are not returned by default. To query inactive users,
-        you can explicitly include the status in a $filter or use a key predicate.
-        If you want to query all users, use query option $filter=status in 't','f','T','F','e','d'.
+        The foundation of the list and iterator methods (get_users() / iter_users(), ...). The first page is
+        requested with the OData query options, further pages through the "__next" link of the previous page
+        (server-side paging). Reading stops at the limit.
 
         Args:
-            user_id (str, optional):
-                The ID of the user (e.g. 106020). This is NOT the login name.
-                If given, the user is queried by key predicate.
-            field_name (str, optional):
-                The field name of the filter.
-            field_value (str, optional):
-                The filter value to compare the field with.
-            field_operation (str, optional):
-                The operation of the filter. Like "in". Defaults to "eq".
-            max_results (int, optional):
-                The maximum number of results to return. Default is 1.
+            entity (str):
+                The entity set, e.g. "User" or "PerPerson".
+            params (dict[str, str]):
+                The OData query options ($filter, $select, $top, $format).
+            model (type[T]):
+                The response model the entities are validated into.
+            label (str):
+                The (plural) name of the entities for log messages, e.g. "users".
+            limit (int | None, optional):
+                The maximum number of entities. Defaults to None (all).
 
         Returns:
-            dict | None:
-                User details
-
-        Example:
-            Return data in the "d" dictionary:
-
-            {
-                '__metadata': {
-                    'uri': "https://apisalesdemo2.successfactors.eu/odata/v2/User('106020')",
-                    'type': 'SFOData.User'
-                },
-                'userId': '106020',
-                'salaryBudgetFinalSalaryPercentage': None,
-                'dateOfCurrentPosition': '/Date(1388534400000)/',
-                'matrix1Label': None,
-                'salary': '79860.0',
-                'objective': '0.0',
-                'ssn': None,
-                'state': 'New South Wales',
-                'issueComments': None,
-                'timeZone': 'Australia/Sydney',
-                'defaultLocale': 'en_US',
-                'nationality': None,
-                'salaryBudgetLumpsumPercentage': None,
-                'sysCostOfSource': None,
-                'ethnicity': None,
-                'displayName': 'Mark Burke',
-                'payGrade': 'GR-06',
-                'nickname': None,
-                'email': 'Mark.Burke@bestrunsap.com',
-                'salaryBudgetExtra2Percentage': None,
-                'stockBudgetOther1Amount': None,
-                'raiseProrating': None,
-                'sysStartingSalary': None,
-                'finalJobCode': None,
-                'lumpsum2Target': None,
-                'stockBudgetOptionAmount': None,
-                'country': 'Australia',
-                'lastModifiedDateTime': '/Date(1689005658000+0000)/',
-                'stockBudgetStockAmount': None,
-                'sciLastModified': None,
-                'criticalTalentComments': None,
-                'homePhone': None,
-                'veteranSeparated': False,
-                'stockBudgetOther2Amount': None,
-                'firstName': 'Mark',
-                'stockBudgetUnitAmount': None,
-                'salutation': '10808',
-                'impactOfLoss': None,
-                'benchStrength': None,
-                'sysSource': None,
-                'futureLeader': None,
-                'title': 'HR Business Partner',
-                'meritEffectiveDate': None,
-                'veteranProtected': False,
-                'lumpsumTarget': None,
-                'employeeClass': 'Active',
-                'hireDate': '/Date(1388534400000)/',
-                'matrix2Label': None, 'salaryLocal': None,
-                'citizenship': None,
-                'reasonForLeaving': None,
-                'riskOfLoss': None,
-                'location': 'Sydney (8510-0001)',
-                'reloComments': None,
-                'username': 'mburke',
-                'serviceDate': None,
-                'reviewFreq': None,
-                'salaryBudgetTotalRaisePercentage': None,
-                ...
-            }
+            SuccessFactorsRecordIterator[T]:
+                The iterator over the entities (see SuccessFactorsRecordIterator.failed for errors).
 
         """
+
+        if not re.fullmatch(SUCCESSFACTORS_NAME_PATTERN, entity or ""):
+            self.logger.error("Invalid SuccessFactors entity -> '%s'!", entity)
+            return SuccessFactorsRecordIterator(_failed_read())
+
+        def read_records() -> Iterator[T]:
+            if not self._access_token and not self.authenticate():
+                raise _SuccessFactorsReadError
+            count = 0
+            request_url, request_params = self.config()["asUrl"] + entity, params
+            while True:
+                response = self.do_request(
+                    url=request_url,
+                    method="GET",
+                    headers=self.request_header(),
+                    params=request_params,
+                    failure_message="Failed to get SuccessFactors {}".format(label),
+                )
+                if response is None:
+                    raise _SuccessFactorsReadError
+                data = response.get("d") or {}
+                records = data.get("results", []) if isinstance(data, dict) else data
+                for record in records:
+                    if limit is not None and count >= limit:
+                        return
+                    try:
+                        yield model.model_validate(record)
+                    except ValidationError as validation_error:
+                        self.logger.error("Cannot interpret SuccessFactors %s; error -> %s", label, validation_error)
+                        raise _SuccessFactorsReadError from validation_error
+                    count += 1
+                next_url = data.get("__next") if isinstance(data, dict) else None
+                if not next_url or (limit is not None and count >= limit):
+                    return
+                # The "__next" link carries all query options (and the skip token):
+                request_url, request_params = next_url, None
+
+        self.logger.info("Get SuccessFactors %s (limit -> %s)...", label, str(limit))
+
+        return SuccessFactorsRecordIterator(read_records())
+
+    # end method definition
+
+    def get_country(self, code: str) -> SuccessFactorsCountryResponseModel | None:
+        """Get a country of the SuccessFactors foundation data by its code.
+
+        Args:
+            code (str):
+                The three-letter code of the country, e.g. "USA".
+
+        Returns:
+            SuccessFactorsCountryResponseModel | None:
+                The country, or None if the code is missing or the request fails.
+
+        """
+
+        if not code:
+            self.logger.error("Missing SuccessFactors country code!")
+            return None
 
         if not self._access_token and not self.authenticate():
             return None
 
-        request_url = self.config()["asUrl"] + "User"
-        if user_id:
-            # querying a user by key predicate:
-            request_url += "('{}')".format(user_id)
-
-        # Add query parameters (these are NOT passed via JSON body!)
-        query = {}
-        if field_name and field_value:
-            query["$filter"] = "{} {} {}".format(
-                field_name,
-                field_operation,
-                field_value,
-            )
-        if max_results > 0:
-            query["$top"] = max_results
-        encoded_query = urllib.parse.urlencode(query, doseq=True)
-        if query:
-            request_url += "?" + encoded_query
-
-        request_header = self.request_header()
+        request_url = self.config()["asUrl"] + "Country(code={})".format(
+            urllib.parse.quote(odata_string(code), safe="'")
+        )
 
         response = self.do_request(
             url=request_url,
             method="GET",
-            headers=request_header,
-            timeout=REQUEST_TIMEOUT,
-            failure_message="Failed to retrieve user data",
+            headers=self.request_header(),
+            params={"$format": "json"},
+            failure_message="Failed to get SuccessFactors country -> '{}'".format(code),
         )
-        return response
+        if response is None:
+            return None
+
+        try:
+            return SuccessFactorsCountryResponseModel.model_validate(response.get("d") or {})
+        except ValidationError as validation_error:
+            self.logger.error("Cannot interpret SuccessFactors country -> '%s'; error -> %s", code, validation_error)
+            return None
 
     # end method definition
 
-    def get_user_account(self, username: str) -> dict | None:
-        """Get information for a SuccessFactors User Account.
-
-        Inactive users are not returned by default. To query inactive users,
-        you can explicitly include the status in a $filter or use a key predicate.
-        If you want to query all users, use query option $filter=status in 't','f','T','F','e','d'.
+    def get_countries(self, limit: int | None = None) -> list[SuccessFactorsCountryResponseModel] | None:
+        """Get the countries of the SuccessFactors foundation data.
 
         Args:
-            username (str):
-                The login name of the user (e.g. "twalker").
+            limit (int | None, optional):
+                The maximum number of countries. Defaults to None (all).
 
         Returns:
-            dict | None:
-                User Account details.
-
-        Example:
-            Return data in the "d" dictionary:
-
-            {
-                '__metadata': {
-                    'uri': "https://apisalesdemo2.successfactors.eu/odata/v2/UserAccount('twalker')",
-                    'type': 'SFOData.UserAccount'
-                },
-                'username': 'twalker',
-                'lastModifiedDateTime': '/Date(1692701804000+0000)/',
-                'accountUuid': '5c7390e0-d9d2-e348-1700-2b02b3a61aa5',
-                'createdDateTime': '/Date(1420745485000+0000)/',
-                'timeZone': 'US/Eastern',
-                'lastInactivationDateTime': None,
-                'accountIsLocked': 'FALSE',
-                'accountStatus': 'ACTIVE',
-                'defaultLocale': 'en_US',
-                'lastLoginFailedDateTime': None,
-                'accountId': '90',
-                'sapGlobalUserId': None,
-                'personIdExternal': '82094',
-                'userType': 'employee',
-                'email': 'twalker@m365x41497014.onmicrosoft.com',
-                'user': {'__deferred': {...}}
-            }
+            list[SuccessFactorsCountryResponseModel] | None:
+                The countries, or None in case of an error.
 
         """
 
-        if not self._access_token and not self.authenticate():
+        params = {"$format": "json"}
+        if limit is not None:
+            params["$top"] = str(limit)
+        countries = self._iter_records(
+            entity="Country", params=params, model=SuccessFactorsCountryResponseModel, label="countries", limit=limit
+        )
+        results = list(countries)
+        if countries.failed:
             return None
 
-        request_url = self.config()["asUrl"] + "UserAccount('{}')".format(username)
+        self.logger.info("Got %d SuccessFactors countries.", len(results))
 
-        request_header = self.request_header()
-
-        response = self.do_request(
-            url=request_url,
-            method="GET",
-            headers=request_header,
-            timeout=REQUEST_TIMEOUT,
-            failure_message="Failed to retrieve user data from SuccessFactors",
-            show_warning=True,
-            warning_message="Failed to retrieve user data from SuccessFactors",
-        )
-        return response
+        return results
 
     # end method definition
 
-    def update_user(
-        self,
-        user_id: str,  # this is NOT the username but really an ID like 106020
-        update_data: dict,
-    ) -> dict | None:
-        """Update user data. E.g. update the user password or email.
-
-        See: https://help.sap.com/docs/SAP_SUCCESSFACTORS_PLATFORM/d599f15995d348a1b45ba5603e2aba9b/47c39724e7654b99a6be2f71fce1c50b.html?locale=en-US
+    def get_user(self, user_id: str) -> SuccessFactorsUserResponseModel | None:
+        """Get a SuccessFactors user by its ID (key predicate - also inactive users).
 
         Args:
             user_id (str):
-                The ID of the user (e.g. 106020)
-            update_data (dict):
-                The data to update the user with.
+                The ID of the user, e.g. "106020". This is NOT the login name - see get_users() with
+                `usernames` or get_user_account().
 
         Returns:
-            dict | None:
-                Request response or None if an error occurred.
+            SuccessFactorsUserResponseModel | None:
+                The user, or None if the ID is missing or the request fails.
 
         """
+
+        if not user_id:
+            self.logger.error("Missing SuccessFactors user ID!")
+            return None
 
         if not self._access_token and not self.authenticate():
             return None
 
-        request_url = self.config()["asUrl"] + "User('{}')".format(user_id)
+        request_url = self.config()["asUrl"] + "User({})".format(urllib.parse.quote(odata_string(user_id), safe="'"))
+        self.logger.debug("Get SuccessFactors user with ID -> %s; calling -> %s", user_id, request_url)
+
+        response = self.do_request(
+            url=request_url,
+            method="GET",
+            headers=self.request_header(),
+            params={"$format": "json"},
+            failure_message="Failed to get SuccessFactors user with ID -> {}".format(user_id),
+        )
+        if response is None:
+            return None
+
+        try:
+            return SuccessFactorsUserResponseModel.model_validate(response.get("d") or {})
+        except ValidationError as validation_error:
+            self.logger.error("Cannot interpret SuccessFactors user -> %s; error -> %s", user_id, validation_error)
+            return None
+
+    # end method definition
+
+    def iter_users(
+        self, query: SuccessFactorsUserQueryModel
+    ) -> SuccessFactorsRecordIterator[SuccessFactorsUserResponseModel]:
+        """Iterate over SuccessFactors users - reading them page by page.
+
+        Args:
+            query (SuccessFactorsUserQueryModel):
+                The criteria (all must match), fields and limit. Only active users unless `include_inactive`.
+
+        Returns:
+            SuccessFactorsRecordIterator[SuccessFactorsUserResponseModel]:
+                The iterator over the users (check its 'failed' attribute afterwards).
+
+        """
+
+        return self._iter_records(
+            entity=query.ENTITY,
+            params=query.to_params(),
+            model=SuccessFactorsUserResponseModel,
+            label="users",
+            limit=query.limit,
+        )
+
+    # end method definition
+
+    def get_users(self, query: SuccessFactorsUserQueryModel) -> list[SuccessFactorsUserResponseModel] | None:
+        """Get SuccessFactors users as a list.
+
+        Args:
+            query (SuccessFactorsUserQueryModel):
+                The criteria (all must match), fields and limit. Only active users unless `include_inactive`.
+
+        Returns:
+            list[SuccessFactorsUserResponseModel] | None:
+                The users (an empty list if none match), or None in case of an error.
+
+        Example:
+            >>> sf.get_users(SuccessFactorsUserQueryModel(usernames=["mburke"], include_inactive=True))
+
+        """
+
+        users = self.iter_users(query=query)
+        results = list(users)
+        if users.failed:
+            return None
+
+        self.logger.info("Got %d SuccessFactors users.", len(results))
+
+        return results
+
+    # end method definition
+
+    def get_user_account(self, username: str) -> SuccessFactorsUserAccountResponseModel | None:
+        """Get the SuccessFactors user account of a login name - e.g. for the external ID of the person.
+
+        Args:
+            username (str):
+                The login name of the user, e.g. "twalker".
+
+        Returns:
+            SuccessFactorsUserAccountResponseModel | None:
+                The user account (person_id_external is the ID that update_user() needs), or None if the username
+                is missing or the request fails (e.g. there is no such account).
+
+        """
+
+        if not username:
+            self.logger.error("Missing SuccessFactors username!")
+            return None
+
+        if not self._access_token and not self.authenticate():
+            return None
+
+        request_url = self.config()["asUrl"] + "UserAccount({})".format(
+            urllib.parse.quote(odata_string(username), safe="'")
+        )
+        self.logger.debug("Get SuccessFactors user account -> '%s'; calling -> %s", username, request_url)
+
+        response = self.do_request(
+            url=request_url,
+            method="GET",
+            headers=self.request_header(),
+            params={"$format": "json"},
+            failure_message="Failed to get SuccessFactors user account -> '{}'".format(username),
+            show_error=False,
+            show_warning=True,
+        )
+        if response is None:
+            return None
+
+        try:
+            return SuccessFactorsUserAccountResponseModel.model_validate(response.get("d") or {})
+        except ValidationError as validation_error:
+            self.logger.error(
+                "Cannot interpret SuccessFactors user account -> '%s'; error -> %s", username, validation_error
+            )
+            return None
+
+    # end method definition
+
+    def update_user(self, user_id: str, changes: dict) -> bool:
+        """Update properties of a SuccessFactors user, e.g. the password or the email address (MERGE).
+
+        See: https://help.sap.com/docs/SAP_SUCCESSFACTORS_PLATFORM/d599f15995d348a1b45ba5603e2aba9b/47c39724e7654b99a6be2f71fce1c50b.html
+
+        Args:
+            user_id (str):
+                The ID of the user, e.g. "106020" (not the login name).
+            changes (dict):
+                The properties to change - snake case or SuccessFactors names, validated with the field
+                definitions of SuccessFactorsUserModel, e.g. {"password": "...", "email": "a@b.com"}.
+
+        Returns:
+            bool:
+                True if SuccessFactors updated the user (or there is nothing to change), False if the ID or changes
+                are invalid or the request fails.
+
+        """
+
+        if not user_id:
+            self.logger.error("Missing SuccessFactors user ID!")
+            return False
+
+        try:
+            properties = SuccessFactorsUserModel.to_successfactors_update(changes)
+        except ValueError as value_error:
+            self.logger.error("Invalid changes for SuccessFactors user -> '%s'; error -> %s", user_id, value_error)
+            return False
+        if not properties:
+            self.logger.warning("No changes given for SuccessFactors user -> '%s' - nothing to update.", user_id)
+            return True
+
+        if not self._access_token and not self.authenticate():
+            return False
+
+        request_url = self.config()["asUrl"] + "User({})".format(urllib.parse.quote(odata_string(user_id), safe="'"))
 
         request_header = self.request_header()
-        # We need to use a special MERGE header to tell
-        # SuccessFactors to only change the new / provided fields:
+        # The MERGE header tells SuccessFactors to change only the given properties:
         request_header["X-HTTP-METHOD"] = "MERGE"
 
         response = self.do_request(
             url=request_url,
             method="POST",
             headers=request_header,
-            json_data=update_data,
-            timeout=REQUEST_TIMEOUT,
-            failure_message="Failed to update user with ID -> {}".format(user_id),
+            json_data=properties,
+            failure_message="Failed to update SuccessFactors user with ID -> {}".format(user_id),
         )
-        if response:
-            self.logger.debug("User with ID -> %s updated successfully.", user_id)
-            return response
-        else:
-            return None
+        if response is None:
+            return False
+
+        self.logger.debug("SuccessFactors user with ID -> %s updated successfully.", user_id)
+
+        return True
 
     # end method definition
 
-    def get_employee(
-        self,
-        entity: str = "PerPerson",
-        field_name: str = "",
-        field_value: str = "",
-        field_operation: str = "eq",
-        max_results: int = 1,
-    ) -> dict | None:
-        """Get a list of employee(s) matching given criteria.
+    def iter_employees(
+        self, query: SuccessFactorsEmployeeQueryModel
+    ) -> SuccessFactorsRecordIterator[SuccessFactorsResponseModel]:
+        """Iterate over Employee Central person entities (PerPerson, PerPersonal, PerEmail, ...) page by page.
 
         Args:
-            entity (str, optional):
-                Entity type to query. Examples are "PerPerson" (default),
-                "PerPersonal", "PerEmail", "PersonKey", ...
-            field_name (str, optional):
-                Field to search in. E.g. personIdExternal, firstName, lastName,
-                fullName, email, dateOfBirth, gender, nationality, maritalStatus,
-                employeeId.
-            field_value (str, optional):
-                Value to match in the Field
-            field_operation (str, optional):
-                The operation to apply for the filter. Default is 'eq' (equal).
-            max_results (int, optional):
-                The maximum number of results to return. Default is 1.
+            query (SuccessFactorsEmployeeQueryModel):
+                The entity set, the criteria (all must match), fields and limit.
 
         Returns:
-            dict | None:
-                Dictionary with the SuccessFactors object data or None in case the request failed.
-
-        Examples:
-            Example result values for "PerPerson" inside the "d" structure:
-            "results": [
-                {
-                    '__metadata': {...},
-                    'personIdExternal': '109031',
-                    'lastModifiedDateTime': '/Date(1442346839000+0000)/',
-                    'lastModifiedBy': 'admindlr',
-                    'createdDateTime': '/Date(1442346265000+0000)/',
-                    'dateOfBirth': '/Date(-501206400000)/',
-                    'perPersonUuid': '0378B0E6F41444EBB90345B56D537D3D',
-                    'createdOn': '/Date(1442353465000)/',
-                    'lastModifiedOn': '/Date(1442354039000)/',
-                    'countryOfBirth': 'RUS',
-                    'createdBy': 'admindlr',
-                    'regionOfBirth': None,
-                    'personId': '771',
-                    'personalInfoNav': {...},
-                    'emergencyContactNav': {...},
-                    'secondaryAssignmentsNav': {...},
-                    'personEmpTerminationInfoNav': {...},
-                    'phoneNav': {...},
-                    'employmentNav': {...},
-                    ...
-                }
-            ]
-
-            Example result values for "PerPersonal" inside the "d" structure:
-            "results": [
-                {
-                    '__metadata': {
-                        'uri': "https://apisalesdemo2.successfactors.eu/odata/v2/PerPersonal(personIdExternal='108729',startDate=datetime'2017-03-13T00:00:00')",
-                        'type': 'SFOData.PerPersonal'
-                    },
-                    'personIdExternal': '108729',
-                    'startDate': '/Date(1489363200000)/',
-                    'lastModifiedDateTime': '/Date(1489442337000+0000)/',
-                    'endDate': '/Date(253402214400000)/',
-                    'createdDateTime': '/Date(1489442337000+0000)/',
-                    'suffix': None,
-                    'attachmentId': None,
-                    'preferredName': 'Hillary',
-                    'lastNameAlt1': None,
-                    'firstName': 'Hillary',
-                    'nationality': 'USA',
-                    'salutation': '30085',
-                    'maritalStatus': '10825',
-                    'lastName': 'Lawson',
-                    'gender': 'F',
-                    'firstNameAlt1': None,
-                    'createdOn': '/Date(1489445937000)/',
-                    'middleNameAlt1': None,
-                    'lastModifiedBy': '82094',
-                    'lastModifiedOn': '/Date(1489445937000)/',
-                    'createdBy': '82094',
-                    'middleName': None,
-                    'nativePreferredLang': '10249',
-                    'localNavAUS': {'__deferred': {...}},
-                    'localNavBGD': {'__deferred': {...}},
-                    'localNavHKG': {'__deferred': {...}},
-                    'localNavMYS': {'__deferred': {...}},
-                    'localNavAUT': {'__deferred': {...}},
-                    'localNavLKA': {'__deferred': {...}},
-                    'localNavPOL': {'__deferred': {...}},
-                    'localNavCZE': {'__deferred': {...}},
-                    'localNavTWN': {'__deferred': {...}},
-                    'localNavARE': {'__deferred': {...}},
-                    'localNavARG': {'__deferred': {...}},
-                    'localNavCAN': {'__deferred': {...}},
-                    'localNavNOR': {'__deferred': {...}},
-                    'localNavOMN': {'__deferred': {...}},
-                    'localNavPER': {'__deferred': {...}},
-                    'localNavSGP': {'__deferred': {...}},
-                    'localNavVEN': {'__deferred': {...}},
-                    'localNavZAF': {'__deferred': {...}},
-                    'localNavCHL': {'__deferred': {...}},
-                    'localNavCHE': {'__deferred': {...}},
-                    'localNavDNK': {'__deferred': {...}},
-                    'localNavGTM': {'__deferred': {...}},
-                    'localNavNZL': {'__deferred': {...}},
-                    'salutationNav': {'__deferred': {...}},
-                    'localNavCHN': {'__deferred': {...}},
-                    'localNavVNM': {'__deferred': {...}},
-                    'localNavIDN': {'__deferred': {...}},
-                    'localNavPRT': {'__deferred': {...}},
-                    'localNavCOL': {'__deferred': {...}},
-                    'localNavHUN': {'__deferred': {...}},
-                    'localNavSWE': {'__deferred': {...}},
-                    'localNavESP': {'__deferred': {...}},
-                    'localNavUSA': {'__deferred': {...}},
-                    'nativePreferredLangNav': {'__deferred': {...}},
-                    'maritalStatusNav': {'__deferred': {...}}, ...}
+            SuccessFactorsRecordIterator[SuccessFactorsResponseModel]:
+                The iterator over the entities - typed for the entities of EMPLOYEE_MODELS (e.g.
+                SuccessFactorsPersonResponseModel for "PerPerson"), SuccessFactorsRecordResponseModel otherwise.
 
         """
 
-        if not self._access_token and not self.authenticate():
+        return self._iter_records(
+            entity=query.entity,
+            params=query.to_params(),
+            model=EMPLOYEE_MODELS.get(query.entity, SuccessFactorsRecordResponseModel),
+            label=query.entity + " entities",
+            limit=query.limit,
+        )
+
+    # end method definition
+
+    def get_employees(self, query: SuccessFactorsEmployeeQueryModel) -> list[SuccessFactorsResponseModel] | None:
+        """Get Employee Central person entities (PerPerson, PerPersonal, PerEmail, ...) as a list.
+
+        Args:
+            query (SuccessFactorsEmployeeQueryModel):
+                The entity set, the criteria (all must match), fields and limit.
+
+        Returns:
+            list[SuccessFactorsResponseModel] | None:
+                The entities (an empty list if none match), or None in case of an error.
+
+        Example:
+            >>> sf.get_employees(SuccessFactorsEmployeeQueryModel(entity="PerPersonal", filters={"lastName": "Lawson"}))
+
+        """
+
+        employees = self.iter_employees(query=query)
+        results = list(employees)
+        if employees.failed:
             return None
 
-        # Add query parameters (these are NOT passed via JSON body!)
-        query = {}
-        if field_name and field_value:
-            query["$filter"] = "{} {} {}".format(
-                field_name,
-                field_operation,
-                field_value,
-            )
-        if max_results > 0:
-            query["$top"] = max_results
-        encoded_query = urllib.parse.urlencode(query, doseq=True)
+        self.logger.info("Got %d SuccessFactors %s entities.", len(results), query.entity)
 
-        request_url = self.config()["asUrl"] + entity
-        if query:
-            request_url += "?" + encoded_query
-
-        request_header = self.request_header()
-
-        response = self.do_request(
-            url=request_url,
-            method="GET",
-            headers=request_header,
-            timeout=REQUEST_TIMEOUT,
-            failure_message="Failed to retrieve employee data",
-        )
-        return response
+        return results
 
     # end method definition
 
@@ -1140,8 +1130,8 @@ class SuccessFactors:
         if not entity:
             return None
 
-        request_url = self.config()["asUrl"] + "Entity('{}')?$format=JSON".format(
-            entity,
+        request_url = self.config()["asUrl"] + "Entity({})?$format=JSON".format(
+            urllib.parse.quote(odata_string(entity), safe="'"),
         )
 
         request_header = self.request_header()
@@ -1157,64 +1147,72 @@ class SuccessFactors:
 
     # end method definition
 
-    def update_user_email(
-        self,
-        user_id: str,  # this is NOT the username but really an ID like 106020
-        email_address: str,
-        email_type: int = 8448,
-    ) -> dict | None:
-        """Update user email.
+    def update_user_email(self, user_id: str, email_address: str, email_type: int = 8448) -> bool:
+        """Set an email address of a person of Employee Central (upsert of PerEmail).
 
-        See: https://help.sap.com/docs/SAP_SUCCESSFACTORS_PLATFORM/d599f15995d348a1b45ba5603e2aba9b/7b3daeb3d77d491bb401345eede34bb5.html?locale=en-US
+        See: https://help.sap.com/docs/SAP_SUCCESSFACTORS_PLATFORM/d599f15995d348a1b45ba5603e2aba9b/7b3daeb3d77d491bb401345eede34bb5.html
 
         Args:
             user_id (str):
-                The ID of the user (e.g. 106020).
+                The external ID of the person (personIdExternal, e.g. "106020").
             email_address (str):
-                The new email address of user.
+                The new email address.
             email_type (int, optional):
-                Type of the email. 8448 = Business. Defaults to 8448.
+                The type of the email address (picklist option ID). Defaults to 8448 (business).
 
         Returns:
-            dict | None:
-                Request response or None if an error occurred.
+            bool:
+                True if SuccessFactors set the email address, False if the input is missing or the request fails.
 
         """
 
+        if not user_id or not email_address:
+            self.logger.error("Missing SuccessFactors user ID or email address!")
+            return False
+
         if not self._access_token and not self.authenticate():
-            return None
+            return False
 
         request_url = self.config()["asUrl"] + "upsert"
 
         update_data = {
             "__metadata": {
-                "uri": "PerEmail(emailType='{}',personIdExternal='{}')".format(
-                    email_type,
-                    user_id,
+                "uri": "PerEmail(emailType={},personIdExternal={})".format(
+                    odata_string(email_type), odata_string(user_id)
                 ),
                 "type": "SFOData.PerEmail",
             },
             "emailAddress": email_address,
         }
 
-        request_header = self.request_header()
-
         response = self.do_request(
             url=request_url,
             method="POST",
-            headers=request_header,
+            headers=self.request_header(),
             json_data=update_data,
-            timeout=REQUEST_TIMEOUT,
-            failure_message="Failed to set email of user with ID -> {}".format(user_id),
+            params={"$format": "json"},
+            failure_message="Failed to set email of SuccessFactors user with ID -> {}".format(user_id),
         )
-        if response:
-            self.logger.debug(
-                "Email of user with ID -> %s successfully updated to -> %s.",
+        if response is None:
+            return False
+
+        # The upsert answers 200 also if it failed - the status of each entity tells:
+        results = response.get("d")
+        errors = (
+            [r for r in results if isinstance(r, dict) and r.get("status") == "ERROR"]
+            if isinstance(results, list)
+            else []
+        )
+        if errors:
+            self.logger.error(
+                "Failed to set email of SuccessFactors user with ID -> %s; error -> %s",
                 user_id,
-                email_address,
+                errors[0].get("message"),
             )
-            return response
-        else:
-            return None
+            return False
+
+        self.logger.debug("Email of SuccessFactors user with ID -> %s set to -> %s.", user_id, email_address)
+
+        return True
 
     # end method definition

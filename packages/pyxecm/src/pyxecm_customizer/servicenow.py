@@ -1,36 +1,98 @@
-"""ServiceNow Module to interact with the ServiceNow API.
+"""ServiceNow module to read records of a ServiceNow instance and to load knowledge base articles in bulk.
 
-See: https://developer.servicenow.com
+APIs used (all through do_request(), the central place for the requests of this class):
+* Table API (/api/now/table/<table>): records - knowledge base articles, customer service cases, customer
+  accounts, product models and versions, categories, knowledge bases, attachments.
+* Aggregate API (/api/now/stats/<table>): record counts.
+* Attachment API (/api/now/attachment/<sys_id>/file): attachment downloads.
+See https://developer.servicenow.com.
+
+Login (see ServiceNow.__init__()):
+* "basic" - a named ServiceNow user with a ServiceNow password (e.g. an integration user).
+* "oauth" - OAuth client credentials.
+* "ad" - the AD (domain) user through the single sign-on of the instance: the login form of its identity provider
+  (e.g. OpenText IAM for support.opentext.com), the SAML response back to ServiceNow, then the session cookies with
+  the session's CSRF token (see login_ad()). The password is submitted only once per login; a rejected password
+  ends all further attempts of the object (no account lockout from retries).
+
+Usage:
+* Data loading (payload processing): load_articles() reads the knowledge base articles of a table in parallel
+  threads, downloads their attachments, adds the names of related records and collects everything in a Data
+  frame (get_data()).
+* Typed getters (see servicenow_models.py) - query models with the criteria, typed records:
+      get_<objects>(query)    -> list[ServiceNow<Object>ResponseModel] | None   (all matching records)
+      iter_<objects>(query)   -> ServiceNowRecordIterator[...]                  (page by page; see 'failed')
+  for cases, accounts, knowledge articles, products and product versions; get_<object>(number or sys_id) reads
+  one record. Field-level access rules of the instance decide which fields a user gets.
+
+Errors: the getters don't raise for ServiceNow or connection errors. They return None (iterators set 'failed') and
+log the reason. Invalid query criteria are rejected when the query model is created (pydantic.ValidationError).
+
+Example:
+    >>> sn = ServiceNow(base_url="https://support.opentext.com", auth_type="ad", client_id="", client_secret="",
+    ...                 username="jdoe@opentext.com", password="...")
+    >>> sn.authenticate()
+    >>> for article in sn.iter_knowledge_articles(ServiceNowKnowledgeArticleQueryModel(short_description_contains="LearnFlex")):
+    ...     print(article.number, article.short_description)
+
 """
 
 __author__ = "Dr. Marc Diefenbruch"
-__copyright__ = "Copyright (C) 2024-2025, OpenText"
+__copyright__ = "Copyright (C) 2024-2026, OpenText"
 __credits__ = ["Kai-Philip Gatzweiler"]
 __maintainer__ = "Dr. Marc Diefenbruch"
 __email__ = "mdiefenb@opentext.com"
 
+import hashlib
+import html
 import json
 import logging
 import os
 import platform
+import random
+import re
 import sys
 import tempfile
 import threading
 import time
 import urllib.parse
-from collections.abc import Callable
-from functools import cache
+from collections.abc import Callable, Iterator
 from importlib.metadata import version
 from typing import Any
 
 import requests
+from pydantic import BaseModel, ValidationError
 from pyxecm.helper import Data
 from requests.auth import HTTPBasicAuth
-from requests.exceptions import HTTPError, RequestException
+from requests.exceptions import RequestException
+
+from .servicenow_models import (
+    SERVICENOW_NAME_PATTERN,
+    SERVICENOW_SYS_ID_PATTERN,
+    ServiceNowAccountQueryModel,
+    ServiceNowAccountResponseModel,
+    ServiceNowCaseQueryModel,
+    ServiceNowCaseResponseModel,
+    ServiceNowKnowledgeArticleQueryModel,
+    ServiceNowKnowledgeArticleResponseModel,
+    ServiceNowProductQueryModel,
+    ServiceNowProductResponseModel,
+    ServiceNowProductVersionQueryModel,
+    ServiceNowProductVersionResponseModel,
+    ServiceNowQueryModel,
+    _check_value,
+)
+
+__all__ = ["ServiceNow", "ServiceNowRecordIterator"]
 
 APP_NAME = "pyxecm"
 APP_VERSION = version("pyxecm")
 MODULE_NAME = APP_NAME + ".customizer.servicenow"
+
+# The CSRF token of a ServiceNow session: "var g_ck = '...'" in the standard UI, "window.g_ck = '...'" in portals.
+G_CK = re.compile(r"""(?:\bvar\s+|window\.)g_ck\s*=\s*['"]([^'"]+)['"]""")
+# Pages that carry it after the AD login; users without the standard UI (support portal only) get it from /csm.
+TOKEN_PAGES = ("/navpage.do", "/csm")
 
 PYTHON_VERSION = f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}"
 OS_INFO = f"{platform.system()} {platform.release()}"
@@ -45,6 +107,16 @@ USER_AGENT = (
 REQUEST_HEADERS = {"User-Agent": USER_AGENT, "Accept": "application/json", "Content-Type": "application/json"}
 
 REQUEST_TIMEOUT = 60.0
+# Retries use an exponential backoff with jitter: 5, 10, 20, 40, 80, 160, 300, 300 seconds (at most
+# REQUEST_MAX_RETRY_DELAY each; a Retry-After header of ServiceNow is honored) - about 15 minutes in total, so a
+# bulk load running for hours survives throttling, restarts and short outages of the instance.
+REQUEST_RETRY_DELAY = 5.0
+REQUEST_MAX_RETRY_DELAY = 300.0
+REQUEST_MAX_RETRIES = 8
+# Throttling (202 Accepted is ServiceNow's way to say "busy", 429 Too Many Requests) and server errors:
+REQUEST_RETRY_STATUS_CODES = (202, 429, 500, 502, 503, 504)
+# Time limit of the count requests (counts of large tables are slow):
+REQUEST_COUNT_TIMEOUT = 600.0
 
 KNOWLEDGE_BASE_PATH = os.path.join(tempfile.gettempdir(), "attachments")
 
@@ -59,6 +131,89 @@ SN_TABLE_RELATED_PRODUCTS = "cmdb_model"
 SN_TABLE_PRODUCT_LINES = "u_ot_product_model"
 SN_TABLE_PRODUCT_VERSIONS = "u_ot_product_model_version"
 SN_TABLE_ATTACHMENTS = "sys_attachment"
+
+
+class _ServiceNowReadError(Exception):
+    """Internal signal that reading records failed (the error has been logged already)."""
+
+
+def _failed_read() -> Iterator:
+    """Return the records of a read that already failed (a ServiceNowRecordIterator sets 'failed' on first use)."""
+
+    raise _ServiceNowReadError
+    yield  # pragma: no cover - makes this function a generator
+
+
+def _html_form(body: str, form_id: str | None = None) -> tuple[str, dict]:
+    """Return the action and the input fields (name -> value) of an HTML form - the first one or the one with an ID."""
+
+    pattern = (
+        r'<form\b([^>]*\bid="{}"[^>]*)>(.*?)</form>'.format(form_id) if form_id else r"<form\b([^>]*)>(.*?)</form>"
+    )
+    form = re.search(pattern, body, re.DOTALL | re.IGNORECASE)
+    if not form:
+        return "", {}
+    action = re.search(r'\baction="([^"]*)"', form.group(1), re.IGNORECASE)
+    fields = {}
+    for tag in re.findall(r"""<input\b(?:[^>"']|"[^"]*"|'[^']*')*>""", form.group(2), re.IGNORECASE):
+        name = re.search(r'\bname="([^"]*)"', tag, re.IGNORECASE)
+        value = re.search(r'\bvalue="([^"]*)"', tag, re.IGNORECASE)
+        if name:
+            fields[html.unescape(name.group(1))] = html.unescape(value.group(1)) if value else ""
+
+    return (html.unescape(action.group(1)) if action else ""), fields
+
+
+class ServiceNowRecordIterator[T](Iterator[T]):
+    """Iterator over ServiceNow records (e.g. knowledge articles), read page by page while iterating.
+
+    Only one page is held in memory at a time. Errors are logged and end the iteration; afterwards the attribute
+    'failed' tells whether the iteration ended because of an error (True) or because all records have been read
+    (False).
+
+    Example:
+        >>> articles = sn.iter_knowledge_articles(ServiceNowKnowledgeArticleQueryModel(languages=["en"]))
+        >>> for article in articles:
+        ...     print(article.number)
+        >>> if articles.failed:
+        ...     print("Not all articles could be read!")
+
+    """
+
+    def __init__(self, records: Iterator[T]) -> None:
+        """Initialize the iterator.
+
+        Args:
+            records (Iterator[T]):
+                The underlying generator that reads the records page by page.
+
+        """
+
+        self._records = records
+        self.failed = False
+
+    # end method definition
+
+    def __next__(self) -> T:
+        """Return the next record (reading the next page from ServiceNow if required).
+
+        Returns:
+            T:
+                The next record.
+
+        Raises:
+            StopIteration:
+                If all records have been read or an error occurred (see 'failed').
+
+        """
+
+        try:
+            return next(self._records)
+        except _ServiceNowReadError:
+            self.failed = True
+            raise StopIteration from None
+
+    # end method definition
 
 
 class ServiceNow:
@@ -79,6 +234,7 @@ class ServiceNow:
         download_dir: str = KNOWLEDGE_BASE_PATH,
         product_exclusions: list | None = None,
         logger: logging.Logger = default_logger,
+        sso_id: str = "",
     ) -> None:
         """Initialize the Service Now object.
 
@@ -86,7 +242,11 @@ class ServiceNow:
             base_url (str):
                 The base URL of the ServiceNow tenant.
             auth_type (str):
-                The authorization type, either "oauth" or "basic".
+                The authorization type:
+                * "basic" - a named ServiceNow user (username / password of ServiceNow)
+                * "oauth" - OAuth client credentials (client_id / client_secret)
+                * "ad" - the AD (domain) user through the single sign-on of the instance: username is the user's
+                  login (e.g. the e-mail address), password the AD password (see login_ad()).
             client_id (str):
                 ServiceNow Client ID.
             client_secret (str):
@@ -105,6 +265,9 @@ class ServiceNow:
                 List of products that should NOT be loaded from ServiceNow.
             logger (logging.Logger, optional):
                 The logging object used for all log messages. Default is default_logger.
+            sso_id (str, optional):
+                Only for auth_type "ad": the sys_id of the single sign-on provider (glide_sso_id). Defaults to ""
+                (looked up for the user, see lookup_sso_id()).
 
         """
 
@@ -116,12 +279,14 @@ class ServiceNow:
         servicenow_config = {}
 
         # Store the credentials and parameters in a config dictionary:
-        servicenow_config["baseUrl"] = base_url
+        servicenow_config["baseUrl"] = base_url.rstrip("/")
+        base_url = servicenow_config["baseUrl"]
         servicenow_config["authType"] = auth_type
         servicenow_config["clientId"] = client_id
         servicenow_config["clientSecret"] = client_secret
         servicenow_config["username"] = username
         servicenow_config["password"] = password
+        servicenow_config["ssoId"] = sso_id
         if not token_url:
             token_url = base_url + "/oauth_token.do"
         servicenow_config["tokenUrl"] = token_url
@@ -137,6 +302,13 @@ class ServiceNow:
         self._config = servicenow_config
 
         self._access_token = None
+        self._user_token = None  # CSRF token of the AD session (X-UserToken)
+        self._ad_rejected = False  # the AD password was rejected - no further login attempts
+        self._auth_lock = threading.Lock()
+        self._object_cache: dict[tuple[str, str], dict] = {}  # get_object() - successful lookups only
+        self._object_cache_lock = threading.Lock()
+        # The reason of the last failed login ("invalid_credentials", "no_sso_provider", "connection_error", ...):
+        self.last_error: str | None = None
         self._session = requests.Session()
 
         self._data = Data(logger=self.logger)
@@ -217,12 +389,12 @@ class ServiceNow:
 
         """
 
-        request_header = {}
+        request_header = dict(REQUEST_HEADERS)  # a copy - the module constant is shared by all objects and threads
 
-        request_header = REQUEST_HEADERS
-
-        if self.config()["authType"] == "oauth":
+        if self.config()["authType"] == "oauth" and self._access_token:
             request_header["Authorization"] = "Bearer {}".format(self._access_token)
+        if self.config()["authType"] == "ad" and self._user_token:
+            request_header["X-UserToken"] = self._user_token
 
         if content_type:
             request_header["Content-Type"] = content_type
@@ -368,18 +540,29 @@ class ServiceNow:
 
     # end method definition
 
-    def authenticate(self, auth_type: str) -> str | None:
-        """Authenticate at ServiceNow with client ID and client secret or with basic authentication.
+    def authenticate(self, auth_type: str | None = None) -> HTTPBasicAuth | str | None:
+        """Authenticate at ServiceNow - basic authentication, OAuth client credentials or the AD (SSO) login.
 
         Args:
-            auth_type (str):
-                The Authorization type. This can be "basic" or "oauth".
+            auth_type (str | None, optional):
+                The authorization type: "basic" (a named ServiceNow user), "oauth" (client credentials) or "ad"
+                (the AD user through the single sign-on of the instance, see login_ad()). Defaults to the
+                auth_type of the constructor.
 
         Returns:
-            str | None:
-                The session token or None in case of an error.
+            HTTPBasicAuth | str | None:
+                The basic authentication object, the OAuth access token or the CSRF token of the AD session -
+                None in case of an error.
 
         """
+
+        if auth_type is None:
+            auth_type = self.config()["authType"]
+
+        if auth_type == "ad":
+            # The SSO login posts browser forms - the JSON headers of the REST calls must not be session defaults
+            # (do_request() sends them with every request):
+            return self.login_ad()
 
         self._session.headers.update(self.request_header())
 
@@ -392,7 +575,8 @@ class ServiceNow:
             return self._session.auth
         elif auth_type == "oauth":
             token = self.get_oauth_token()
-            self._session.headers.update({"Authorization": "Bearer {}".format(token)})
+            if token:
+                self._session.headers.update({"Authorization": "Bearer {}".format(token)})
 
             return token
         else:
@@ -401,7 +585,296 @@ class ServiceNow:
 
     # end method definition
 
-    def get_oauth_token(self) -> str:
+    def lookup_sso_id(self, username: str) -> str | None:
+        """Look up the single sign-on provider (glide_sso_id) of a user - as the login page "Use external login" does.
+
+        Args:
+            username (str):
+                The user name, e.g. the e-mail address of the AD user.
+
+        Returns:
+            str | None:
+                The sys_id of the SSO provider, or None if ServiceNow names none (or the request fails).
+
+        """
+
+        try:
+            page = self._session.get(self.config()["baseUrl"] + "/login_locate_sso.do", timeout=REQUEST_TIMEOUT)
+            token = G_CK.search(page.text)
+            response = self._session.post(
+                self.config()["baseUrl"] + "/xmlhttp.do",
+                data={
+                    "sysparm_processor": "MultiSSO_ClientHelper",
+                    "sysparm_name": "ssoByUser",
+                    "sysparm_user_id": username,
+                },
+                headers={"X-UserToken": token.group(1)} if token else {},
+                timeout=REQUEST_TIMEOUT,
+            )
+        except RequestException as error:
+            self.logger.error("Cannot look up the ServiceNow SSO provider of -> '%s'; error -> %s", username, error)
+            return None
+
+        sso_id = re.search(r'glide_sso_id="([0-9a-f]{32})"', response.text)
+        if not sso_id:
+            self.logger.error("ServiceNow names no SSO provider for user -> '%s'!", username)
+            return None
+
+        return sso_id.group(1)
+
+    # end method definition
+
+    def login_ad(self) -> str | None:
+        """Log in as the AD user through the single sign-on of the instance (SAML) and keep the session.
+
+        The way a browser takes it: the SSO start page of ServiceNow (login_with_sso.do with the provider of the
+        user, see lookup_sso_id()) -> the login form of the identity provider (e.g. OpenText IAM) with user and
+        password -> the SAML response posted back to ServiceNow. The REST calls then use the session cookies with the
+        CSRF token of the session (X-UserToken).
+
+        The password is submitted exactly once: if the identity provider rejects it, no further login is attempted
+        by this object (last_error = "invalid_credentials") - retries could lock the AD account.
+
+        Returns:
+            str | None:
+                The CSRF token of the session, or None if the login failed (see last_error).
+
+        """
+
+        with self._auth_lock:
+            if self._ad_rejected:
+                self.logger.error("The AD password was rejected before - no further login attempt (account lockout)!")
+                return None
+
+            username, password = self.config()["username"], self.config()["password"]
+            if not username or not password:
+                self.logger.error("The AD login of ServiceNow needs username and password!")
+                self.last_error = "missing_credentials"
+                return None
+
+            base_url = self.config()["baseUrl"]
+            base_host = urllib.parse.urlsplit(base_url).hostname
+            sso_id = self.config().get("ssoId") or self.lookup_sso_id(username)
+            if not sso_id:
+                self.last_error = "no_sso_provider"
+                return None
+            self._config["ssoId"] = sso_id
+
+            try:
+                # 1. SSO start: ServiceNow answers with a page that redirects (JavaScript) to the identity provider:
+                response = self._session.get(
+                    base_url + "/login_with_sso.do", params={"glide_sso_id": sso_id}, timeout=REQUEST_TIMEOUT
+                )
+                if response.status_code >= 500:  # an outage - do_request() retries the login with backoff
+                    self.logger.error("%s answered status %s during the AD login!", "ServiceNow", response.status_code)
+                    self.last_error = "connection_error"
+                    return None
+                idp_url = urllib.parse.parse_qs(urllib.parse.urlsplit(response.url).query).get("sysparm_url", [""])[0]
+                if urllib.parse.urlsplit(idp_url).scheme != "https":
+                    self.logger.error("ServiceNow didn't redirect to an identity provider (SSO ID -> %s)!", sso_id)
+                    self.last_error = "no_sso_provider"
+                    return None
+
+                # 2. The login form of the identity provider:
+                response = self._session.get(idp_url, timeout=REQUEST_TIMEOUT)
+                if response.status_code >= 500:  # an outage - do_request() retries the login with backoff
+                    self.logger.error(
+                        "%s answered status %s during the AD login!", "The identity provider", response.status_code
+                    )
+                    self.last_error = "connection_error"
+                    return None
+                action, fields = _html_form(response.text, form_id="form1")
+                target = urllib.parse.urljoin(response.url, action)
+                form_host = urllib.parse.urlsplit(response.url).hostname
+                if (
+                    "password" not in fields
+                    or urllib.parse.urlsplit(target).scheme != "https"
+                    or urllib.parse.urlsplit(target).hostname != form_host
+                ):
+                    # A changed or foreign form must not receive the password:
+                    self.logger.error("The login form of the identity provider was not found - nothing was sent!")
+                    self.last_error = "login_form_changed"
+                    return None
+                fields.update(
+                    user=username,
+                    password=password,
+                    deviceID=hashlib.sha256(username.encode()).hexdigest()[:32],  # a stable device of this user
+                )
+
+                # 3. Exactly one password submission:
+                response = self._session.post(target, data=fields, timeout=REQUEST_TIMEOUT)
+                if urllib.parse.urlsplit(response.url).hostname == form_host and 'name="password"' in response.text:
+                    self._ad_rejected = True
+                    self.last_error = "invalid_credentials"
+                    self.logger.error(
+                        "The identity provider rejected the AD login of -> '%s'! No further attempt.", username
+                    )
+                    return None
+
+                # 4. SAML (and other auto-post) forms back to ServiceNow:
+                for _ in range(8):
+                    if (
+                        urllib.parse.urlsplit(response.url).hostname == base_host
+                        and "SAMLResponse" not in response.text
+                    ):
+                        break
+                    action, fields = _html_form(response.text)
+                    if not {"SAMLResponse", "RelayState"} & set(fields):
+                        break
+                    response = self._session.post(
+                        urllib.parse.urljoin(response.url, action), data=fields, timeout=REQUEST_TIMEOUT
+                    )
+                if urllib.parse.urlsplit(response.url).hostname != base_host:
+                    self.logger.error(
+                        "The AD login didn't return to ServiceNow (stopped at -> %s)!",
+                        urllib.parse.urlsplit(response.url).hostname,
+                    )
+                    self.last_error = "login_incomplete"
+                    return None
+
+                # 5. The CSRF token of the session - REST calls with session cookies need it (X-UserToken).
+                #    The standard UI has it; users without it (support portal only) find it on the portal page:
+                token = None
+                for path in TOKEN_PAGES:
+                    page = self._session.get(base_url + path, timeout=REQUEST_TIMEOUT)
+                    token = G_CK.search(page.text)
+                    if token:
+                        break
+            except RequestException as error:
+                # Network errors and outages (5xx) - do_request() retries the login with backoff:
+                self.logger.error("The AD login of ServiceNow failed; error -> %s", error)
+                self.last_error = "connection_error"
+                return None
+
+            if not token:
+                self.logger.error(
+                    "The AD login of ServiceNow returned no session token (looked at -> %s)!", ", ".join(TOKEN_PAGES)
+                )
+                self.last_error = "login_incomplete"
+                return None
+
+            self._user_token = token.group(1)
+            self.last_error = None
+            self.logger.info("Logged in to ServiceNow as AD user -> '%s'.", username)
+
+            return self._user_token
+
+    # end method definition
+
+    def do_request(
+        self,
+        url: str,
+        method: str = "GET",
+        params: dict | None = None,
+        json_data: dict | None = None,
+        timeout: float = REQUEST_TIMEOUT,
+        failure_message: str = "",
+        show_error: bool = True,
+        max_retries: int = REQUEST_MAX_RETRIES,
+        stream: bool = False,
+        parse_request_response: bool = True,
+    ) -> dict | requests.Response | None:
+        """Call the ServiceNow REST API in a safe way - the central place for the requests of this class.
+
+        Throttling (202 Accepted, 429) and server errors (5xx) as well as timeouts and connection errors are retried
+        a limited number of times. An expired session (401) is renewed once: a new OAuth token or a new AD login
+        (basic authentication has nothing to renew).
+
+        Args:
+            url (str):
+                The URL of the resource.
+            method (str, optional):
+                The HTTP method. Defaults to "GET".
+            params (dict | None, optional):
+                The query parameters. Defaults to None.
+            json_data (dict | None, optional):
+                The request body (JSON). Defaults to None.
+            timeout (float, optional):
+                Timeout in seconds. Defaults to REQUEST_TIMEOUT.
+            failure_message (str, optional):
+                The message logged if the request fails. Defaults to "".
+            show_error (bool, optional):
+                Log a failure as an error (True) or as a warning (False). Defaults to True.
+            max_retries (int, optional):
+                Retries for throttling, server and connection errors. Defaults to REQUEST_MAX_RETRIES.
+            stream (bool, optional):
+                Stream the response (downloads). Defaults to False.
+            parse_request_response (bool, optional):
+                Return the parsed JSON (True) or the response object (False). Defaults to True.
+
+        Returns:
+            dict | requests.Response | None:
+                The parsed response (or the response object), None in case of an error.
+
+        """
+
+        renewed = False
+        retries = 0
+        log = self.logger.error if show_error else self.logger.warning
+
+        while True:
+            credentials = (self._access_token, self._user_token)  # to see if another thread renewed the session
+            retry_after = None  # set below if the request may be repeated
+            try:
+                response = self._session.request(
+                    method=method,
+                    url=url,
+                    params=params,
+                    json=json_data,
+                    headers=self.request_header(),
+                    timeout=timeout,
+                    stream=stream,
+                )
+            except (requests.exceptions.Timeout, requests.exceptions.ConnectionError) as error:
+                reason = "{} ({})".format(type(error).__name__, error)
+            except RequestException as error:
+                log("%s; error -> %s", failure_message, error)
+                return None
+            else:
+                if response.status_code == 200 or (response.ok and response.status_code != 202):
+                    if not parse_request_response:
+                        return response
+                    return self.parse_request_response(response) if response.content else {}
+
+                reason = "status {}".format(response.status_code)
+                if response.status_code == 401 and not renewed and self.config()["authType"] in ("oauth", "ad"):
+                    if (self._access_token, self._user_token) != credentials:
+                        renewed = True
+                        continue  # another thread has renewed the session in the meantime
+                    self.logger.info("ServiceNow session has expired - re-authenticating...")
+                    if self.authenticate():
+                        renewed = True
+                        continue
+                    if self.last_error != "connection_error":
+                        log("%s; re-authentication failed (%s)!", failure_message, self.last_error)
+                        return None
+                    reason = "re-authentication failed (connection error)"  # retried like a connection error
+                elif response.status_code not in REQUEST_RETRY_STATUS_CODES:
+                    log(
+                        "%s; status -> %s; error -> %s",
+                        failure_message,
+                        response.status_code,
+                        response.text[:500] if not stream else "",
+                    )
+                    return None
+                header = response.headers.get("Retry-After", "")
+                retry_after = float(header) if header.isdigit() else None
+
+            if retries >= max_retries:
+                log("%s; giving up after %s retries; last error -> %s", failure_message, retries, reason)
+                return None
+            # Exponential backoff with jitter (threads that failed together don't retry together):
+            delay = min(REQUEST_MAX_RETRY_DELAY, retry_after or REQUEST_RETRY_DELAY * 2**retries)
+            delay *= random.uniform(0.8, 1.2)
+            retries += 1
+            self.logger.warning(
+                "%s; %s - retry %s of %s in %.0f seconds...", failure_message, reason, retries, max_retries, delay
+            )
+            time.sleep(delay)
+
+    # end method definition
+
+    def get_oauth_token(self) -> str | None:
         """Return the OAuth access token.
 
         Returns:
@@ -416,11 +889,16 @@ class ServiceNow:
             "client_secret": self.config()["clientSecret"],
         }
 
-        response = requests.post(
-            url=self.config()["tokenUrl"],
-            data=token_post_body,
-            timeout=REQUEST_TIMEOUT,
-        )
+        try:
+            response = requests.post(
+                url=self.config()["tokenUrl"],
+                data=token_post_body,
+                timeout=REQUEST_TIMEOUT,
+            )
+        except RequestException as error:
+            self.logger.error("Failed to request a ServiceNow access token; error -> %s", error)
+            self.last_error = "connection_error"
+            return None
 
         if response.ok:
             authenticate_dict = self.parse_request_response(response)
@@ -435,15 +913,20 @@ class ServiceNow:
                 "Failed to request an Service Now Access Token; error -> %s",
                 response.text,
             )
+            self.last_error = "connection_error" if response.status_code >= 500 else "invalid_client"
             return None
+
+        self.last_error = None
 
         return self._access_token
 
     # end method definition
 
-    @cache
     def get_object(self, table_name: str, sys_id: str) -> dict | None:
         """Get a ServiceNow object based on table name and ID.
+
+        Successful lookups are cached (the data loader resolves the same products and categories many times);
+        failed lookups are not, so a temporary error doesn't hide a record for the rest of the run.
 
         Args:
             table_name (str):
@@ -453,7 +936,7 @@ class ServiceNow:
 
         Returns:
             dict | None:
-                The dictionary of fields of resulting table row or None
+                The response with the fields of the table row in "result" or None
                 in case an error occurred.
 
         """
@@ -466,38 +949,25 @@ class ServiceNow:
             self.logger.error("System ID of item to lookup is missing!")
             return None
 
-        request_header = self.request_header()
+        key = (table_name, sys_id)
+        with self._object_cache_lock:
+            if key in self._object_cache:
+                return self._object_cache[key]
 
         request_url = self.config()["restUrl"] + "table/{}/{}".format(
             table_name,
-            sys_id,
+            urllib.parse.quote(sys_id, safe=""),
         )
 
-        try:
-            response = self._session.get(url=request_url, headers=request_header)
-            data = self.parse_request_response(response)
-        except HTTPError:
-            self.logger.error(
-                "HTTP error occurred while resolving -> '%s' in table -> '%s'!",
-                sys_id,
-                table_name,
-            )
-        except RequestException:
-            self.logger.error(
-                "Request error occurred while resolving -> '%s' in table -> '%s'!",
-                sys_id,
-                table_name,
-            )
-        except Exception:
-            self.logger.error(
-                "An error occurred while resolving -> '%s' in table -> '%s'!",
-                sys_id,
-                table_name,
-            )
-        else:
-            return data
+        data = self.do_request(
+            url=request_url,
+            failure_message="Failed to resolve -> '{}' in table -> '{}'".format(sys_id, table_name),
+        )
+        if data:
+            with self._object_cache_lock:
+                self._object_cache[key] = data
 
-        return None
+        return data
 
     # end method definition
 
@@ -550,8 +1020,6 @@ class ServiceNow:
 
         """
 
-        request_header = self.request_header()
-
         params = {}
 
         if query:
@@ -563,39 +1031,15 @@ class ServiceNow:
         if offset:
             params["sysparm_offset"] = offset
 
-        encoded_query = urllib.parse.urlencode(params, doseq=True)
-
-        request_url = self.config()["tableUrl"] + "/{}?{}".format(
-            table_name,
-            encoded_query,
+        data = self.do_request(
+            url=self.config()["tableUrl"] + "/{}".format(table_name),
+            params=params,
+            failure_message="{}Cannot get table -> '{}'".format(error_string, table_name),
         )
+        if data is None:
+            return None
 
-        try:
-            while True:
-                response = self._session.get(
-                    url=request_url,
-                    headers=request_header,  # , params=params
-                )
-                data = self.parse_request_response(response)
-
-                if response.status_code == 200:
-                    return data.get("result", [])
-                elif response.status_code == 202:
-                    self.logger.warning(
-                        "Service Now returned <202 Accepted> -> throttling, retrying ...",
-                    )
-                    time.sleep(5)
-                else:
-                    return None
-
-        except HTTPError:
-            self.logger.error("%sHTTP error!", error_string)
-        except RequestException:
-            self.logger.error("%sRequest error!", error_string)
-        except Exception:
-            self.logger.error("%s", error_string)
-
-        return None
+        return data.get("result", [])
 
     # end method definition
 
@@ -603,7 +1047,7 @@ class ServiceNow:
         self,
         table_name: str,
         query: str | None = None,
-    ) -> int:
+    ) -> int | None:
         """Get number of table rows (e.g. Knowledge Base Articles) matching the query.
 
         (or if query = "" it should be the total number).
@@ -620,38 +1064,22 @@ class ServiceNow:
 
         """
 
-        request_header = self.request_header()
-
         params = {"sysparm_count": "true"}
 
         if query:
             params["sysparm_query"] = query
 
-        encoded_query = urllib.parse.urlencode(params, doseq=True)
-
-        request_url = self.config()["statsUrl"] + "/{}?{}".format(
-            table_name,
-            encoded_query,
+        data = self.do_request(
+            url=self.config()["statsUrl"] + "/{}".format(table_name),
+            params=params,
+            timeout=REQUEST_COUNT_TIMEOUT,
+            failure_message="Cannot get the table count for table -> '{}'".format(table_name),
         )
-
         try:
-            response = self._session.get(
-                url=request_url,
-                headers=request_header,
-                timeout=600,
-            )
-            data = self.parse_request_response(response)
             return int(data["result"]["stats"]["count"])
-        except HTTPError:
-            self.logger.error("HTTP error occurred when trying to get the table count for table -> '%s'!", table_name)
-        except RequestException:
-            self.logger.error(
-                "Request error occurred when trying to get the table count for table -> '%s'!", table_name
-            )
-        except Exception:
-            self.logger.error("An error occurred when trying to get the table count for table -> '%s'!", table_name)
-
-        return None
+        except (TypeError, KeyError, ValueError):
+            self.logger.error("Cannot get the table count for table -> '%s'!", table_name)
+            return None
 
     # end method definition
 
@@ -971,7 +1399,6 @@ class ServiceNow:
         article_sys_id = article["sys_id"]
         article_number = article["number"]
 
-        request_header = self.request_header()
         request_url = self.config()["attachmentsUrl"]
 
         params = {
@@ -979,54 +1406,31 @@ class ServiceNow:
             "sysparm_fields": "sys_id,file_name",
         }
 
-        try:
-            response = self._session.get(
-                url=request_url,
-                headers=request_header,
-                params=params,
-            )
-            data = self.parse_request_response(response)
-            attachments = data.get("result", [])
-            if not attachments:
-                self.logger.debug(
-                    "Knowledge base article -> %s does not have attachments!",
-                    article_number,
-                )
-                return []
-            else:
-                self.logger.debug(
-                    "Knowledge base article -> %s has %s attachments.",
-                    article_number,
-                    len(attachments),
-                )
-                return attachments
+        data = self.do_request(
+            url=request_url,
+            params=params,
+            failure_message="Cannot get the attachments for article -> '{}' ({})".format(
+                article_number, article_sys_id
+            ),
+        )
+        if data is None:
+            return None
 
-        except HTTPError:
-            self.logger.error(
-                "HTTP error occurred when trying to get the attachments for article -> '%s' (%s) with URL -> %s and parameters -> %s!",
+        attachments = data.get("result", [])
+        if not attachments:
+            self.logger.debug(
+                "Knowledge base article -> %s does not have attachments!",
                 article_number,
-                article_sys_id,
-                request_url,
-                params,
             )
-        except RequestException:
-            self.logger.error(
-                "Request error occurred when trying to get the attachments for article -> '%s' (%s) with URL -> %s and parameters -> %s!",
-                article_number,
-                article_sys_id,
-                request_url,
-                params,
-            )
-        except Exception:
-            self.logger.error(
-                "An error occurred when trying to get the attachments for article -> '%s' (%s) with URL -> %s and parameters -> %s!",
-                article_number,
-                article_sys_id,
-                request_url,
-                params,
-            )
+            return []
 
-        return None
+        self.logger.debug(
+            "Knowledge base article -> %s has %s attachments.",
+            article_number,
+            len(attachments),
+        )
+
+        return attachments
 
     # end method definition
 
@@ -1116,36 +1520,59 @@ class ServiceNow:
                 article["download_files_ids"].append(attachment["sys_id"])
                 continue
             attachment_download_url = self.config()["attachmentDownloadUrl"] + "/" + attachment["sys_id"] + "/file"
-            try:
-                self.logger.info(
-                    "Downloading attachment file -> '%s' for article -> '%s' from ServiceNow...",
-                    file_path,
-                    article_number,
-                )
-
-                # Request the attachment as a stream from ServiceNow.
-                # This initiates the download process...
-                attachment_response = self._session.get(
-                    attachment_download_url,
+            self.logger.info(
+                "Downloading attachment file -> '%s' for article -> '%s' from ServiceNow...",
+                file_path,
+                article_number,
+            )
+            # The file is written under a temporary name and renamed when complete - an interrupted download never
+            # leaves a truncated file that a later run would skip as "downloaded before". A connection that breaks
+            # during the transfer is retried with backoff (do_request() retries the start of the download):
+            part_path = file_path + ".part"
+            for attempt in range(REQUEST_MAX_RETRIES + 1):
+                attachment_response = self.do_request(
+                    url=attachment_download_url,
                     stream=True,
+                    parse_request_response=False,
+                    failure_message="Failed to download -> '{}' using url -> {}".format(
+                        attachment["file_name"], attachment_download_url
+                    ),
                 )
-                attachment_response.raise_for_status()
-
-                # Read and write the attachment file in chunks:
-                with open(file_path, "wb") as attachment_file:
-                    attachment_file.writelines(attachment_response.iter_content(chunk_size=8192))
+                if attachment_response is None:
+                    break
+                try:
+                    with open(part_path, "wb") as attachment_file:
+                        attachment_file.writelines(attachment_response.iter_content(chunk_size=8192))
+                    os.replace(part_path, file_path)
+                except (RequestException, OSError) as error:
+                    if os.path.exists(part_path):
+                        os.remove(part_path)
+                    if isinstance(error, OSError) and not isinstance(error, RequestException):
+                        self.logger.error("Cannot write attachment file -> '%s'; error -> %s", file_path, error)
+                        break
+                    if attempt >= REQUEST_MAX_RETRIES:
+                        self.logger.error(
+                            "Failed to download -> '%s' using url -> %s; error -> %s",
+                            attachment["file_name"],
+                            attachment_download_url,
+                            error,
+                        )
+                        break
+                    delay = min(REQUEST_MAX_RETRY_DELAY, REQUEST_RETRY_DELAY * 2**attempt)
+                    self.logger.warning(
+                        "Download of -> '%s' broke off (%s) - retrying in %.0f seconds...",
+                        attachment["file_name"],
+                        error,
+                        delay,
+                    )
+                    time.sleep(delay)
+                    continue
 
                 # We build a list of filenames and IDs.
                 # The IDs we want to use as nicknames later on.
                 article["download_files"].append(attachment["file_name"])
                 article["download_files_ids"].append(attachment["sys_id"])
-
-            except HTTPError:
-                self.logger.error(
-                    "Failed to download -> '%s' using url -> %s",
-                    attachment["file_name"],
-                    attachment_download_url,
-                )
+                break
 
         return True
 
@@ -1272,6 +1699,10 @@ class ServiceNow:
         # the limit is not bigger than the partition size:
         limit = min(partition_size, 100)
 
+        # Paging by offset needs a stable order - otherwise ServiceNow may return an article in two pages (or none):
+        if "ORDERBY" not in (query or ""):
+            query = "{}^ORDERBYsys_id".format(query) if query else "ORDERBYsys_id"
+
         for offset in range(partition_offset, partition_offset + partition_size, limit):
             articles = self.get_table(
                 table_name=table_name,
@@ -1279,18 +1710,29 @@ class ServiceNow:
                 limit=limit,
                 offset=offset,
             )
+            if articles is None:
+                self.logger.error(
+                    "Cannot retrieve the KBAs starting at offset -> %s from table -> '%s'!", offset, table_name
+                )
+                continue
             self.logger.info(
                 "Retrieved a list of %s KBAs starting at offset -> %s to process.",
                 str(len(articles)),
                 offset,
             )
             for article in articles:
-                self.logger.info("Processing KBA -> %s...", article["number"])
+                self.logger.info("Processing KBA -> %s...", article.get("number"))
                 article["source_table"] = table_name
-                self.load_article(
-                    article=article,
-                    skip_existing_downloads=skip_existing_downloads,
-                )
+                # One faulty article must not end the thread - the rest of its partition would be lost:
+                try:
+                    self.load_article(
+                        article=article,
+                        skip_existing_downloads=skip_existing_downloads,
+                    )
+                except Exception:
+                    self.logger.exception(
+                        "Failed to process KBA -> %s! Continuing with the next one...", article.get("number")
+                    )
 
         self.logger.info(
             "Finished processing KBAs in range from -> %s to -> %s from table -> '%s'.",
@@ -1714,5 +2156,470 @@ class ServiceNow:
         # Now we add the article to the Pandas Data Frame in the Data class:
         with self._data.lock():
             self._data.append(article)
+
+    # end method definition
+
+    # ------------------------------------------------------------------
+    # Typed getters (see servicenow_models.py)
+    # ------------------------------------------------------------------
+
+    def _iter_records[T: BaseModel](
+        self,
+        query: ServiceNowQueryModel,
+        model: type[T],
+        label: str,
+    ) -> ServiceNowRecordIterator[T]:
+        """Return an iterator over the records of a table that match a query model, read page by page.
+
+        The foundation of the list and iterator methods (get_knowledge_articles() / iter_knowledge_articles(), ...).
+        The query model builds the encoded query with a stable order (paging by offset needs one) and the fields.
+
+        Args:
+            query (ServiceNowQueryModel):
+                The criteria, fields, page size and limit.
+            model (type[T]):
+                The response model the records are validated into.
+            label (str):
+                The (plural) name of the records for log messages, e.g. "articles".
+
+        Returns:
+            ServiceNowRecordIterator[T]:
+                The iterator over the records (see ServiceNowRecordIterator.failed for errors).
+
+        """
+
+        table = query.table()
+        if not re.fullmatch(SERVICENOW_NAME_PATTERN, table or ""):
+            self.logger.error("Invalid ServiceNow table -> '%s'!", table)
+            return ServiceNowRecordIterator(_failed_read())
+
+        params = query.to_params()
+        page_size, limit = int(params["sysparm_limit"]), query.limit
+
+        def read_records() -> Iterator[T]:
+            count = 0
+            while True:
+                response = self.do_request(
+                    url=self.config()["tableUrl"] + "/" + table,
+                    params={**params, "sysparm_offset": str(count)},
+                    failure_message="Failed to get ServiceNow {} from table -> '{}'".format(label, table),
+                )
+                if response is None:
+                    raise _ServiceNowReadError
+                records = response.get("result") or []
+                for record in records:
+                    if limit is not None and count >= limit:
+                        return
+                    try:
+                        yield model.model_validate(record)
+                    except ValidationError as validation_error:
+                        self.logger.error("Cannot interpret ServiceNow %s; error -> %s", label, validation_error)
+                        raise _ServiceNowReadError from validation_error
+                    count += 1
+                if len(records) < page_size or (limit is not None and count >= limit):
+                    return
+
+        self.logger.info("Get ServiceNow %s from table -> '%s' (limit -> %s)...", label, table, str(limit))
+
+        return ServiceNowRecordIterator(read_records())
+
+    # end method definition
+
+    def _get_record[T: BaseModel](
+        self,
+        query: ServiceNowQueryModel,
+        identifier: str,
+        model: type[T],
+        label: str,
+    ) -> T | None:
+        """Get one record by its sys_id or its number (with the default fields of the query model).
+
+        Args:
+            query (ServiceNowQueryModel):
+                A query model of the object type (its table and fields are used).
+            identifier (str):
+                The sys_id (32 hex characters) or the number of the record.
+            model (type[T]):
+                The response model.
+            label (str):
+                The name of the record for log messages, e.g. "article".
+
+        Returns:
+            T | None:
+                The record, or None if there is none, the identifier is invalid or the request fails.
+
+        """
+
+        field = "sys_id" if re.fullmatch(SERVICENOW_SYS_ID_PATTERN, identifier or "") else "number"
+        try:
+            value = _check_value(identifier) if identifier else ""
+        except ValueError:
+            value = ""
+        if not value:
+            self.logger.error("Invalid ServiceNow %s identifier -> '%s'!", label, identifier)
+            return None
+
+        params = {**query.to_params(), "sysparm_limit": "1"}
+        params["sysparm_query"] = "{}={}".format(field, value)
+        response = self.do_request(
+            url=self.config()["tableUrl"] + "/" + query.table(),
+            params=params,
+            failure_message="Failed to get ServiceNow {} -> '{}'".format(label, identifier),
+        )
+        if response is None:
+            return None
+        records = response.get("result") or []
+        if not records:
+            self.logger.warning("ServiceNow %s -> '%s' not found (or not readable).", label, identifier)
+            return None
+
+        try:
+            return model.model_validate(records[0])
+        except ValidationError as validation_error:
+            self.logger.error(
+                "Cannot interpret ServiceNow %s -> '%s'; error -> %s", label, identifier, validation_error
+            )
+            return None
+
+    # end method definition
+
+    def iter_cases(self, query: ServiceNowCaseQueryModel) -> ServiceNowRecordIterator[ServiceNowCaseResponseModel]:
+        """Iterate over customer service cases (support tickets) - newest first, read page by page.
+
+        Field-level access rules decide which fields a user gets: fields the user may not read are None.
+
+        Args:
+            query (ServiceNowCaseQueryModel):
+                The criteria (all must match), fields, page size and limit.
+
+        Returns:
+            ServiceNowRecordIterator[ServiceNowCaseResponseModel]:
+                The iterator over the cases (check its 'failed' attribute afterwards).
+
+        """
+
+        return self._iter_records(query=query, model=ServiceNowCaseResponseModel, label="cases")
+
+    # end method definition
+
+    def get_cases(self, query: ServiceNowCaseQueryModel) -> list[ServiceNowCaseResponseModel] | None:
+        """Get customer service cases (support tickets) as a list - newest first.
+
+        Args:
+            query (ServiceNowCaseQueryModel):
+                The criteria (all must match), fields, page size and limit.
+
+        Returns:
+            list[ServiceNowCaseResponseModel] | None:
+                The cases (an empty list if none match), or None in case of an error.
+
+        Example:
+            >>> sn.get_cases(ServiceNowCaseQueryModel(account_names=["SNCF RESEAU"], open_only=True, limit=20))
+
+        """
+
+        cases = self.iter_cases(query=query)
+        results = list(cases)
+        if cases.failed:
+            return None
+
+        self.logger.info("Got %d ServiceNow cases.", len(results))
+
+        return results
+
+    # end method definition
+
+    def get_case(self, case: str) -> ServiceNowCaseResponseModel | None:
+        """Get a customer service case by its number (e.g. "CS0665512") or sys_id.
+
+        Args:
+            case (str):
+                The case number or sys_id.
+
+        Returns:
+            ServiceNowCaseResponseModel | None:
+                The case, or None if there is none or the request fails.
+
+        """
+
+        return self._get_record(
+            query=ServiceNowCaseQueryModel(), identifier=case, model=ServiceNowCaseResponseModel, label="case"
+        )
+
+    # end method definition
+
+    def iter_accounts(
+        self, query: ServiceNowAccountQueryModel
+    ) -> ServiceNowRecordIterator[ServiceNowAccountResponseModel]:
+        """Iterate over customer accounts - ordered by name, read page by page.
+
+        Args:
+            query (ServiceNowAccountQueryModel):
+                The criteria (all must match), fields, page size and limit.
+
+        Returns:
+            ServiceNowRecordIterator[ServiceNowAccountResponseModel]:
+                The iterator over the accounts (check its 'failed' attribute afterwards).
+
+        """
+
+        return self._iter_records(query=query, model=ServiceNowAccountResponseModel, label="accounts")
+
+    # end method definition
+
+    def get_accounts(self, query: ServiceNowAccountQueryModel) -> list[ServiceNowAccountResponseModel] | None:
+        """Get customer accounts as a list - ordered by name.
+
+        Args:
+            query (ServiceNowAccountQueryModel):
+                The criteria (all must match), fields, page size and limit.
+
+        Returns:
+            list[ServiceNowAccountResponseModel] | None:
+                The accounts (an empty list if none match), or None in case of an error.
+
+        Example:
+            >>> sn.get_accounts(ServiceNowAccountQueryModel(name_contains="SNCF", customers_only=True))
+
+        """
+
+        accounts = self.iter_accounts(query=query)
+        results = list(accounts)
+        if accounts.failed:
+            return None
+
+        self.logger.info("Got %d ServiceNow accounts.", len(results))
+
+        return results
+
+    # end method definition
+
+    def get_account(self, account: str) -> ServiceNowAccountResponseModel | None:
+        """Get a customer account by its number or sys_id.
+
+        Args:
+            account (str):
+                The account number or sys_id.
+
+        Returns:
+            ServiceNowAccountResponseModel | None:
+                The account, or None if there is none or the request fails.
+
+        """
+
+        return self._get_record(
+            query=ServiceNowAccountQueryModel(),
+            identifier=account,
+            model=ServiceNowAccountResponseModel,
+            label="account",
+        )
+
+    # end method definition
+
+    def iter_knowledge_articles(
+        self, query: ServiceNowKnowledgeArticleQueryModel
+    ) -> ServiceNowRecordIterator[ServiceNowKnowledgeArticleResponseModel]:
+        """Iterate over knowledge base articles - newest change first, read page by page.
+
+        Args:
+            query (ServiceNowKnowledgeArticleQueryModel):
+                The table, criteria (all must match), fields, page size and limit. By default only the latest
+                published versions.
+
+        Returns:
+            ServiceNowRecordIterator[ServiceNowKnowledgeArticleResponseModel]:
+                The iterator over the articles (check its 'failed' attribute afterwards).
+
+        """
+
+        return self._iter_records(query=query, model=ServiceNowKnowledgeArticleResponseModel, label="articles")
+
+    # end method definition
+
+    def get_knowledge_articles(
+        self, query: ServiceNowKnowledgeArticleQueryModel
+    ) -> list[ServiceNowKnowledgeArticleResponseModel] | None:
+        """Get knowledge base articles as a list - newest change first.
+
+        Args:
+            query (ServiceNowKnowledgeArticleQueryModel):
+                The table, criteria (all must match), fields, page size and limit. By default only the latest
+                published versions.
+
+        Returns:
+            list[ServiceNowKnowledgeArticleResponseModel] | None:
+                The articles (an empty list if none match), or None in case of an error.
+
+        Example:
+            >>> sn.get_knowledge_articles(ServiceNowKnowledgeArticleQueryModel(short_description_contains="LearnFlex"))
+
+        """
+
+        articles = self.iter_knowledge_articles(query=query)
+        results = list(articles)
+        if articles.failed:
+            return None
+
+        self.logger.info("Got %d ServiceNow knowledge articles.", len(results))
+
+        return results
+
+    # end method definition
+
+    def get_knowledge_article(
+        self, article: str, with_text: bool = False
+    ) -> ServiceNowKnowledgeArticleResponseModel | None:
+        """Get a knowledge base article by its number (e.g. "KB0530086" - the latest published version) or sys_id.
+
+        Args:
+            article (str):
+                The article number or sys_id.
+            with_text (bool, optional):
+                Also read the body (HTML). Defaults to False.
+
+        Returns:
+            ServiceNowKnowledgeArticleResponseModel | None:
+                The article, or None if there is none or the request fails.
+
+        """
+
+        extra_fields = ["text"] if with_text else None
+        if re.fullmatch(SERVICENOW_SYS_ID_PATTERN, article or ""):
+            return self._get_record(
+                query=ServiceNowKnowledgeArticleQueryModel(extra_fields=extra_fields),
+                identifier=article,
+                model=ServiceNowKnowledgeArticleResponseModel,
+                label="article",
+            )
+
+        # The number of an article is shared by its versions - the query returns the latest published one:
+        try:
+            query = ServiceNowKnowledgeArticleQueryModel(numbers=[article], extra_fields=extra_fields, limit=1)
+        except ValidationError as validation_error:
+            self.logger.error("Invalid ServiceNow article number -> '%s'; error -> %s", article, validation_error)
+            return None
+        articles = self.get_knowledge_articles(query=query)
+
+        return articles[0] if articles else None
+
+    # end method definition
+
+    def iter_products(
+        self, query: ServiceNowProductQueryModel
+    ) -> ServiceNowRecordIterator[ServiceNowProductResponseModel]:
+        """Iterate over product models (OpenText's product taxonomy) - ordered by name, read page by page.
+
+        Args:
+            query (ServiceNowProductQueryModel):
+                The criteria (all must match), fields, page size and limit.
+
+        Returns:
+            ServiceNowRecordIterator[ServiceNowProductResponseModel]:
+                The iterator over the product models (check its 'failed' attribute afterwards).
+
+        """
+
+        return self._iter_records(query=query, model=ServiceNowProductResponseModel, label="products")
+
+    # end method definition
+
+    def get_products(self, query: ServiceNowProductQueryModel) -> list[ServiceNowProductResponseModel] | None:
+        """Get product models (OpenText's product taxonomy) as a list - ordered by name.
+
+        Args:
+            query (ServiceNowProductQueryModel):
+                The criteria (all must match), fields, page size and limit.
+
+        Returns:
+            list[ServiceNowProductResponseModel] | None:
+                The product models (an empty list if none match), or None in case of an error.
+
+        Example:
+            >>> sn.get_products(ServiceNowProductQueryModel(name_contains="Content Server", active_only=True))
+
+        """
+
+        products = self.iter_products(query=query)
+        results = list(products)
+        if products.failed:
+            return None
+
+        self.logger.info("Got %d ServiceNow product models.", len(results))
+
+        return results
+
+    # end method definition
+
+    def get_product(self, product_id: str) -> ServiceNowProductResponseModel | None:
+        """Get a product model by its sys_id.
+
+        Args:
+            product_id (str):
+                The sys_id of the product model.
+
+        Returns:
+            ServiceNowProductResponseModel | None:
+                The product model, or None if there is none, the ID is invalid or the request fails.
+
+        """
+
+        if not re.fullmatch(SERVICENOW_SYS_ID_PATTERN, product_id or ""):
+            self.logger.error("Invalid ServiceNow product ID -> '%s'!", product_id)
+            return None
+
+        return self._get_record(
+            query=ServiceNowProductQueryModel(),
+            identifier=product_id,
+            model=ServiceNowProductResponseModel,
+            label="product",
+        )
+
+    # end method definition
+
+    def iter_product_versions(
+        self, query: ServiceNowProductVersionQueryModel
+    ) -> ServiceNowRecordIterator[ServiceNowProductVersionResponseModel]:
+        """Iterate over versions of product models - newest release first, read page by page.
+
+        Args:
+            query (ServiceNowProductVersionQueryModel):
+                The criteria (all must match), fields, page size and limit.
+
+        Returns:
+            ServiceNowRecordIterator[ServiceNowProductVersionResponseModel]:
+                The iterator over the versions (check its 'failed' attribute afterwards).
+
+        """
+
+        return self._iter_records(query=query, model=ServiceNowProductVersionResponseModel, label="product versions")
+
+    # end method definition
+
+    def get_product_versions(
+        self, query: ServiceNowProductVersionQueryModel
+    ) -> list[ServiceNowProductVersionResponseModel] | None:
+        """Get versions of product models as a list - newest release first.
+
+        Args:
+            query (ServiceNowProductVersionQueryModel):
+                The criteria (all must match), fields, page size and limit.
+
+        Returns:
+            list[ServiceNowProductVersionResponseModel] | None:
+                The versions (an empty list if none match), or None in case of an error.
+
+        Example:
+            >>> sn.get_product_versions(ServiceNowProductVersionQueryModel(product_names=["Content Server"]))
+
+        """
+
+        versions = self.iter_product_versions(query=query)
+        results = list(versions)
+        if versions.failed:
+            return None
+
+        self.logger.info("Got %d ServiceNow product versions.", len(results))
+
+        return results
 
     # end method definition

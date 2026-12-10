@@ -1,17 +1,26 @@
 # Copyright (C) 2024-2026, OpenText
-"""SAP Module to talk to SAP S/4HANA via Remote Function Calls (RFC) and OData REST APIs.
+"""SAP Module to talk to SAP S/4HANA via Remote Function Calls (RFC) and OData REST APIs, and to read SAP BW.
 
-The module supports two integration channels:
+The module supports three integration channels:
 
 1. RFC (via PyRFC) - see call(). PyRFC is no longer maintained by SAP and requires
    the proprietary SAP NW RFC SDK. Use it only for existing RFC / BAPI use cases.
 2. OData (via HTTPS) - see do_request(). This is the future-proof channel based on
    SAP's released APIs (SAP Business Accelerator Hub: https://api.sap.com).
    It requires the 'base_url' parameter of the SAP class.
+3. SAP BW analytic queries (via InA over HTTPS) - see get_bw_result_set(). InA is the HTTP
+   interface of SAP Analysis for Office: it reads any BW query the user may run there, without
+   a service per query. Read-only. It requires the 'base_url' parameter (the BW web dispatcher)
+   and usually the 'auth' parameter auth=KerberosAuth() (single sign-on, see BW specifics below).
+
+Generic reads for objects without a typed method: get_odata_entities() reads any OData entity set
+as plain dicts, read_table() reads an SAP table with RFC_READ_TABLE over SOAP (/sap/bc/soap/rfc) -
+both over HTTPS with the 'base_url', no PyRFC needed, read-only.
 
 OData specifics handled by this module:
 * Basic authentication with the SAP user and password (or a custom requests auth
-  object, e.g. a per-user bearer token - see the 'auth' parameter of the SAP class).
+  object, e.g. a per-user bearer token or KerberosAuth() - see the 'auth' parameter
+  of the SAP class).
 * Principal propagation (calls under the identity of the individual user): pyxecm acts
   as a minimal SAML 2.0 identity provider (get_saml_assertion()) and exchanges the
   assertion for an SAP OAuth 2.0 access token (get_oauth_access_token(), RFC 7522).
@@ -22,6 +31,29 @@ OData specifics handled by this module:
 * Modifying requests (POST, PUT, PATCH, MERGE, DELETE) get a CSRF token that is
   fetched and renewed automatically. It is bound to the SAP session cookies, so
   each thread uses its own requests.Session.
+
+BW specifics handled by this module (methods get_bw_server_info(), open_bw_query(),
+get_bw_result_set(), iter_bw_rows(), reset_bw_session(), bw_request_stats()):
+* Single sign-on: BW usually allows no password logon - KerberosAuth() uses the operating
+  system's Kerberos ticket (check it with `klist`); username and password stay empty. Needs the
+  optional extra "pyxecm[kerberos]" (requests-kerberos). One KerberosAuth object serves parallel
+  threads (each thread runs its own handshake).
+* Prerequisites in BW, as for Analysis for Office: the ICF node /sap/bw/ina is active, and the
+  user has S_RS_COMP / S_RS_COMP1 for the query plus the analysis authorizations of its
+  InfoProvider.
+* InA is stateful: each thread has its own session with its opened queries. A query is opened
+  (metadata plus the processing steps VariableDefinition and VariableSubmit, variables submitted
+  empty) before the first data request. An expired server session is renewed once - the query is
+  opened again and the request repeated. The InA CSRF token is kept apart from the OData tokens.
+* Filters are values of one characteristic (ORed) per characteristic (ANDed); compounded
+  characteristics (e.g. 0FISCPER with the fiscal year variant) reject simple value filters. Key
+  figures are selected through the query's key figure structure ('measure_structure', 'measures').
+* The number of row characteristics drives the runtime more than the number of rows: slice large
+  extracts (per period, company code, ...) and run the slices in parallel threads.
+* Failed calls return None; 'last_error' gives BW's reason (or points to `klist` for a failed
+  Kerberos sign-on). After an invalid selection BW leaves the session in an "invalid OLAP state" -
+  call reset_bw_session().
+See docs/pyxecm-customizer/sap.md (section "BW queries") for an example.
 
 OData services must be activated in S/4HANA (verify with check_odata_apis()):
 1. /IWFND/MAINT_SERVICE: "Add Service" -> backend system alias (e.g. LOCAL),
@@ -123,6 +155,7 @@ from decimal import Decimal
 from http import HTTPStatus
 from importlib.metadata import version
 from typing import ClassVar
+from xml.sax.saxutils import escape as xml_escape
 
 import requests
 from lxml import etree
@@ -377,6 +410,18 @@ except ImportError:
     default_logger.debug("signxml not available, get_saml_assertion() is not available (install the 'saml' extra)")
     _has_signxml = False
 
+try:
+    from requests_kerberos import OPTIONAL, HTTPKerberosAuth
+    from requests_kerberos.exceptions import KerberosExchangeError, MutualAuthenticationError
+
+    _has_kerberos = True
+
+except ImportError:
+    default_logger.debug(
+        "requests-kerberos not installed, KerberosAuth is not available (install the 'kerberos' extra)"
+    )
+    _has_kerberos = False
+
 
 APP_NAME = "pyxecm"
 APP_VERSION = version("pyxecm")
@@ -423,13 +468,22 @@ OUTBOUND_DELIVERY_OPEN_STATUSES = ("A", "B")
 SAML_CERTIFICATE_EXPIRY_WARNING_DAYS = 30
 
 REQUEST_TIMEOUT = 60.0
+
+# SAP BW analytic queries via InA (the HTTP interface of Analysis for Office) - see get_bw_result_set():
+BW_INA_PATH = "/sap/bw/ina"
+BW_INA_TIMEOUT = 900.0  # result sets of large BW queries take minutes
+BW_TOTAL_MEMBER = "SUMME"  # key of the result (total) rows BW adds to each axis
+BW_IGNORED_MESSAGES = {380}  # "No exchange rate ... found" for planning versions - informational
+
 # Reads (GET, HEAD, OPTIONS) answer within seconds - a read that hangs is retried after this time instead of
 # blocking for the full REQUEST_TIMEOUT. Changes keep REQUEST_TIMEOUT (they are not retried after a read
 # timeout), as do $metadata downloads and PDFs that SAP renders on a GET:
 REQUEST_READ_TIMEOUT = 20.0
 REQUEST_MAX_RETRIES = 3
+
 # Maximum number of objects read when searching an SAP business object by text (see find_business_object_ids()):
 SAP_BUSINESS_OBJECT_SEARCH_LIMIT = 50
+
 # Hint of the connection checks for TLS errors - an internal CA belongs into the CA bundle, switching off
 # the verification is only an option for test systems:
 TLS_ERROR_HINT = (
@@ -460,6 +514,19 @@ REQUEST_RETRY_STATUS_CODES_NON_IDEMPOTENT = {429, 503}
 # V4: https://s4.example.com/sap/opu/odata4/sap/<group>/srvd_a2x/sap/<service>/0001/<entity set>
 ODATA_V2_SERVICE_ROOT_PATTERN = re.compile(r"^(.*?/sap/opu/odata/[^/]+/[^/?]+)")
 ODATA_V4_SERVICE_ROOT_PATTERN = re.compile(r"^(.*?/sap/opu/odata4/(?:[^/]+/){5}\d{4})")
+
+# Input checks of the generic reads get_odata_entities() and read_table(). Names go into URLs and
+# SOAP bodies, so only plain identifiers (and OData paths of them, e.g. "to_Item/Material") pass:
+ODATA_SERVICE_PATH_PATTERN = re.compile(r"^/sap/opu/odata4?/[A-Za-z0-9_/;=.\-]+$")
+ODATA_NAME_PATTERN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(?:/[A-Za-z_][A-Za-z0-9_]*)*$")
+ODATA_ORDERBY_PATTERN = re.compile(r"^[A-Za-z_][A-Za-z0-9_/]*(?: +(?:asc|desc))?$")
+
+# RFC_READ_TABLE via SAP's SOAP RFC handler (ICF service /sap/bc/soap/rfc) - see read_table():
+RFC_SOAP_PATH = "/sap/bc/soap/rfc"
+RFC_READ_TABLE_NAME_PATTERN = re.compile(r"^[A-Z0-9_/]+$")
+RFC_READ_TABLE_OPTION_LENGTH = 72  # RFC_READ_TABLE's OPTIONS lines are CHAR 72
+# A WHERE token: a run of characters that are no whitespace or a quoted ABAP literal (which may contain blanks):
+RFC_READ_TABLE_WHERE_TOKEN_PATTERN = re.compile(r"(?:'(?:[^']|'')*'|[^\s'])+")
 
 
 # Registry of the OData services this module uses. Extend this if
@@ -1091,6 +1158,55 @@ class BearerAuth(requests.auth.AuthBase):
     # end method definition
 
 
+class KerberosAuth(requests.auth.AuthBase):
+    """Authenticate with Kerberos / SPNEGO single sign-on - the user's own ticket (see `klist`).
+
+    Pass it as the 'auth' parameter of an SAP object for systems that only allow single sign-on,
+    typically SAP BW reached through its web dispatcher (InA, see get_bw_result_set()):
+
+    Example:
+        >>> bw = SAP(username="", password="", system_id="BW1", base_url="https://bw.example.com:8101", auth=KerberosAuth())
+
+    Needs the optional extra "pyxecm[kerberos]" (requests-kerberos). No password is handled by
+    pyxecm: the operating system's Kerberos ticket is used. Safe for parallel threads: each thread
+    runs its own handshake (requests-kerberos keeps the handshake state on its auth object).
+
+    """
+
+    def __init__(self) -> None:
+        """Initialize the authentication (fails with an ImportError if requests-kerberos is missing)."""
+
+        if not _has_kerberos:
+            msg = "Kerberos single sign-on needs the 'requests-kerberos' package: pip install 'pyxecm[kerberos]'"
+            raise ImportError(msg)
+        self._local = threading.local()
+
+    # end method definition
+
+    def __call__(self, request: requests.PreparedRequest) -> requests.PreparedRequest:
+        """Prepare a request for SPNEGO (called by requests for every request).
+
+        The Kerberos handshake itself runs in a response hook that answers the server's
+        "401 Negotiate" with the ticket and repeats the request.
+
+        Args:
+            request (requests.PreparedRequest):
+                The request to authenticate.
+
+        Returns:
+            requests.PreparedRequest:
+                The request, with the SPNEGO response hook registered.
+
+        """
+
+        auth = getattr(self._local, "auth", None)
+        if auth is None:
+            auth = self._local.auth = HTTPKerberosAuth(mutual_authentication=OPTIONAL)
+        return auth(request)
+
+    # end method definition
+
+
 # Maximum number of objects found by a text search (name / description) - the main query gets one
 # condition per object ("Product eq '...' or ..."), so more would make its URL too long. The text
 # search stops reading as soon as it has found them (see SAP._resolve_text_search()):
@@ -1108,7 +1224,7 @@ class SAPError(PyxecmError):
 
 
 class SAP:
-    """Implement Remote Function Calls (RFC) and OData REST API calls to SAP S/4HANA."""
+    """Implement Remote Function Calls (RFC) and OData REST API calls to SAP S/4HANA, and read SAP BW queries (InA)."""
 
     # Every assigned logger is wrapped in a ReportingLogger, so that
     # self.logger.error(..., report=True) records the error for capture_errors():
@@ -1142,9 +1258,10 @@ class SAP:
 
         Args:
             username (str):
-                The SAP user name (used for RFC and OData).
+                The SAP user name (used for RFC, OData and BW). Empty ("") with auth=KerberosAuth().
             password (str):
-                The password of the SAP user (used for RFC and OData).
+                The password of the SAP user (used for RFC, OData and BW). Empty ("") with
+                auth=KerberosAuth().
             system_id (str):
                 The SAP system ID (RFC only).
             ashost (str, optional):
@@ -1169,6 +1286,8 @@ class SAP:
                 Base URL of the SAP system for OData REST API calls, e.g.
                 "https://s4.example.com:44300". Required to use the OData methods
                 like do_request(), check_odata_apis() or create_maintenance_order().
+                For SAP BW: the URL of the BW web dispatcher, e.g. "https://bw.example.com:8101" -
+                the BW methods (get_bw_result_set() etc.) call InA at <base_url>/sap/bw/ina.
             verify_ssl (bool, optional):
                 Whether to verify the TLS certificate of the SAP system for OData calls.
                 Disable only for test systems with self-signed certificates. Defaults to True.
@@ -1180,10 +1299,11 @@ class SAP:
                 requests of the process. If set, the certificate is always verified (verify_ssl
                 is ignored). Defaults to "" (the CA bundle of requests, i.e. certifi).
             auth (requests.auth.AuthBase | None, optional):
-                Authentication for OData calls that replaces the basic authentication with
+                Authentication for OData and BW calls that replaces the basic authentication with
                 username and password, e.g. a bearer token of the individual user obtained
-                via principal propagation (OAuth 2.0 SAML bearer assertion). RFC calls are
-                not affected. Defaults to None (basic authentication).
+                via principal propagation (OAuth 2.0 SAML bearer assertion), or KerberosAuth()
+                for single sign-on with the user's Kerberos ticket - typically for SAP BW. RFC
+                calls are not affected. Defaults to None (basic authentication).
             saml_idp_private_key (str | None, optional):
                 PEM-encoded, unencrypted RSA private key (at least 2048 bits) of pyxecm's
                 SAML 2.0 identity provider. It signs the assertions of get_saml_assertion()
@@ -3702,6 +3822,457 @@ class SAP:
                 _ODATA_METADATA[key] = entity_types
 
         return entity_types.get(entity_set)
+
+    # end method definition
+
+    @staticmethod
+    def _plain_odata_value(value: object) -> tuple[bool, object]:
+        """Strip the OData metadata from a property value of a raw OData response.
+
+        Args:
+            value (object):
+                The value as SAP sends it.
+
+        Returns:
+            tuple[bool, object]:
+                Whether the value is kept and the value without metadata. Deferred navigation
+                properties ("__deferred") and objects that consist of metadata only are not kept;
+                expanded navigation properties become a dict (to-one) or a list of dicts (to-many).
+
+        """
+
+        if isinstance(value, list):
+            return True, [plain for keep, plain in map(SAP._plain_odata_value, value) if keep]
+        if not isinstance(value, dict):
+            return True, value
+        if "__deferred" in value:
+            return False, None
+        if isinstance(value.get("results"), list) and set(value) <= {"results", "__count", "__next"}:
+            # An expanded to-many navigation property of OData V2:
+            return SAP._plain_odata_value(value["results"])
+        plain = {}
+        for key, item in value.items():
+            # "__metadata" (V2) and annotations such as "@odata.etag" or "Price@odata.type" (V4):
+            if key.startswith("__") or "@" in key:
+                continue
+            keep, item_value = SAP._plain_odata_value(item)
+            if keep:
+                plain[key] = item_value
+
+        return bool(plain), plain
+
+    # end method definition
+
+    @tracer.start_as_current_span(attributes=OTEL_TRACING_ATTRIBUTES, name="get_odata_entities")
+    def get_odata_entities(
+        self,
+        service: str,
+        entity_set: str,
+        filter: str | None = None,  # noqa: A002
+        select: list[str] | None = None,
+        orderby: str | None = None,
+        expand: list[str] | None = None,
+        top: int = 100,
+    ) -> list[dict] | None:
+        """Read the entities of any OData entity set as plain dicts (read-only, GET requests only).
+
+        This is the generic read for services and entity sets that have no typed method (like
+        get_maintenance_orders()). It goes through do_request(), so authentication (also an access
+        token of principal propagation), the SAP client, timeouts, retries and error handling are
+        the same as for the typed methods. Server-driven paging ("__next" in OData V2,
+        "@odata.nextLink" in OData V4) is followed until 'top' entities are read.
+
+        Args:
+            service (str):
+                The name of the OData service in SAP_ODATA_SERVICES (e.g. "API_MAINTNOTIFICATION"),
+                or the path of the service root, starting with "/sap/opu/odata/" (OData V2) or
+                "/sap/opu/odata4/" (OData V4), e.g. "/sap/opu/odata/sap/API_PRODUCT_SRV". Other names
+                are taken as OData V2 services with the path /sap/opu/odata/sap/<name> (see service_url()).
+            entity_set (str):
+                The entity set, e.g. "MaintenanceNotification".
+            filter (str | None, optional):
+                The OData $filter expression, e.g. "MaintenanceOrderType eq 'YA01'". Defaults to None.
+            select (list[str] | None, optional):
+                The properties to read ($select). Defaults to None (all properties).
+            orderby (str | None, optional):
+                The sort order ($orderby), e.g. "CreationDate desc,MaintenanceOrder". Defaults to None.
+            expand (list[str] | None, optional):
+                The navigation properties to read with each entity ($expand), e.g. ["to_Item"].
+                Defaults to None.
+            top (int, optional):
+                The maximum number of entities to read. Defaults to 100.
+
+        Returns:
+            list[dict] | None:
+                The entities without OData metadata ("__metadata", deferred navigation properties,
+                "@odata..." annotations), or None in case of an error (see last_error).
+
+        Example:
+            [
+                {'MaintenanceNotification': '10000123', 'TechnicalObject': 'EQ-1000'},
+                ...
+            ]
+
+        """
+
+        self._thread_local.last_error = None
+
+        # Determine the service root and the OData version:
+        if service.startswith("/"):
+            path = service.rstrip("/")
+            if not ODATA_SERVICE_PATH_PATTERN.match(path) or ".." in path or "//" in path or "?" in path or "#" in path:
+                self.log_error(
+                    "Invalid SAP OData service path -> '%s' - expected '/sap/opu/odata/...' or '/sap/opu/odata4/...'!",
+                    service,
+                )
+                return None
+            known = next((known for known in SAP_ODATA_SERVICES.values() if known.path == path), None)
+            odata_version = known.odata_version if known else (4 if path.startswith("/sap/opu/odata4/") else 2)
+            service_root = self._base_url + path
+        elif service in SAP_ODATA_SERVICES:
+            odata_version = SAP_ODATA_SERVICES[service].odata_version
+            service_root = self.service_url(service)
+        elif ODATA_NAME_PATTERN.match(service) and "/" not in service:
+            odata_version = 2
+            service_root = self.service_url(service)
+        else:
+            self.log_error("Invalid SAP OData service -> '%s'!", service)
+            return None
+
+        if not ODATA_NAME_PATTERN.match(entity_set) or "/" in entity_set:
+            self.log_error("Invalid SAP OData entity set -> '%s'!", entity_set)
+            return None
+        for option, names in (("$select", select), ("$expand", expand)):
+            invalid = [name for name in names or [] if not isinstance(name, str) or not ODATA_NAME_PATTERN.match(name)]
+            if invalid:
+                self.log_error("Invalid property names in SAP OData option %s -> %s!", option, str(invalid))
+                return None
+        if orderby and not all(ODATA_ORDERBY_PATTERN.match(part.strip()) for part in orderby.split(",")):
+            self.log_error("Invalid SAP OData sort order ($orderby) -> '%s'!", orderby)
+            return None
+        if isinstance(top, bool) or not isinstance(top, int) or top < 1:
+            self.log_error("Invalid number of SAP OData entities to read (top) -> %s!", str(top))
+            return None
+
+        params: dict[str, str] = {"$top": str(top)}
+        if odata_version == 2:
+            params["$format"] = "json"
+        if filter:
+            params["$filter"] = filter
+        if select:
+            params["$select"] = ",".join(select)
+        if orderby:
+            params["$orderby"] = orderby
+        if expand:
+            params["$expand"] = ",".join(expand)
+        headers = ODATA_V4_IEEE754_HEADERS if odata_version == 4 else None
+        label = "entity set -> '{}' of OData service -> '{}'".format(entity_set, service)
+
+        self.logger.info("Get SAP %s (top -> %d)...", label, top)
+        # The filter holds business data - only at debug level:
+        self.logger.debug("SAP %s query options -> %s", label, str(params))
+
+        entities: list[dict] = []
+        url = service_root + "/" + entity_set
+        request_params: dict | None = params
+        while True:
+            response = self.do_request(
+                url=url,
+                method="GET",
+                headers=headers,
+                params=request_params,
+                failure_message="Failed to get SAP {}".format(label),
+            )
+            if response is None:
+                if not self.last_error:
+                    self.log_error("Cannot interpret the response for SAP %s - it is not JSON!", label)
+                return None
+
+            if odata_version == 4:
+                page, link = response.get("value"), response.get("@odata.nextLink", "")
+            else:
+                data = response.get("d", {})
+                page, link = (data, "") if isinstance(data, list) else (data.get("results"), data.get("__next", ""))
+            if not isinstance(page, list):
+                self.log_error("Cannot interpret the response for SAP %s - it has no entity collection!", label)
+                return None
+
+            for entity in page[: top - len(entities)]:
+                _, plain = self._plain_odata_value(entity)
+                entities.append(plain)
+
+            if not link or len(entities) >= top:
+                break
+            # The next link may be relative and already contains all query options:
+            url, request_params = urllib.parse.urljoin(url, link), None
+            if not url.startswith(self._base_url + "/"):
+                self.log_error("SAP returned a next link to another server for %s -> '%s'!", label, url)
+                return None
+
+        self.logger.debug("Read %d entities of SAP %s.", len(entities), label)
+
+        return entities
+
+    # end method definition
+
+    @staticmethod
+    def _rfc_read_table_options(where: str | list[str] | None) -> list[str]:
+        """Split the WHERE clause of read_table() into RFC_READ_TABLE OPTIONS lines.
+
+        Args:
+            where (str | list[str] | None):
+                The WHERE clause, or a list of lines that are already split.
+
+        Returns:
+            list[str]:
+                The lines, each at most RFC_READ_TABLE_OPTION_LENGTH (72) characters.
+
+        Raises:
+            ValueError:
+                If a line (or a single token or quoted literal) is longer than 72 characters, or a
+                quote is not closed.
+
+        """
+
+        if not where:
+            return []
+        if isinstance(where, list):
+            for line in where:
+                if not isinstance(line, str) or len(line) > RFC_READ_TABLE_OPTION_LENGTH:
+                    msg = "WHERE line -> '{}' is longer than {} characters".format(line, RFC_READ_TABLE_OPTION_LENGTH)
+                    raise ValueError(msg)
+            return list(where)
+
+        if RFC_READ_TABLE_WHERE_TOKEN_PATTERN.sub("", where).strip():
+            msg = "WHERE clause -> '{}' has a quote that is not closed".format(where)
+            raise ValueError(msg)
+        lines: list[str] = []
+        line = ""
+        # Split at whitespace only - quoted literals stay in one piece (and keep their blanks):
+        for token in RFC_READ_TABLE_WHERE_TOKEN_PATTERN.findall(where):
+            if len(token) > RFC_READ_TABLE_OPTION_LENGTH:
+                msg = "WHERE token -> '{}' is longer than {} characters".format(token, RFC_READ_TABLE_OPTION_LENGTH)
+                raise ValueError(msg)
+            if line and len(line) + 1 + len(token) > RFC_READ_TABLE_OPTION_LENGTH:
+                lines.append(line)
+                line = token
+            else:
+                line = "{} {}".format(line, token) if line else token
+        if line:
+            lines.append(line)
+
+        return lines
+
+    # end method definition
+
+    @tracer.start_as_current_span(attributes=OTEL_TRACING_ATTRIBUTES, name="read_table")
+    def read_table(
+        self,
+        table: str,
+        fields: list[str],
+        where: str | list[str] | None = None,
+        max_rows: int = 200,
+        skip_rows: int = 0,
+    ) -> list[dict] | None:
+        """Read rows of an SAP table with the function module RFC_READ_TABLE over SOAP (read-only).
+
+        The call is a POST of RFC_READ_TABLE to <base_url>/sap/bc/soap/rfc with the request session of
+        this object (authentication, sap-client) - no PyRFC needed. Only RFC_READ_TABLE is called, which
+        reads and never changes data. Use it for tables that no OData API exposes (e.g. AGR_USERS, DD03L).
+
+        Prerequisites in SAP:
+        * The ICF service /sap/bc/soap/rfc is active (transaction SICF).
+        * The user has the table authorizations S_TABU_DIS (authorization group of the table) or
+          S_TABU_NAM (table name), plus S_RFC for the function group SDTX.
+
+        Limits of RFC_READ_TABLE: a row holds at most 512 characters (the sum of the field lengths
+        plus a delimiter per field) - read fewer fields otherwise (SAP raises DATA_BUFFER_EXCEEDED).
+        A wrong field name raises FIELD_NOT_VALID (look the fields up in table DD03L).
+
+        Args:
+            table (str):
+                The table name, e.g. "AGR_USERS" (upper-cased).
+            fields (list[str]):
+                The fields to read, e.g. ["AGR_NAME", "FROM_DAT"] (upper-cased). An empty list
+                reads all fields (often more than the 512 characters RFC_READ_TABLE allows).
+            where (str | list[str] | None, optional):
+                The WHERE clause in ABAP Open SQL syntax, e.g. "UNAME = 'PRAMOS' AND TO_DAT >= '20261208'".
+                A string is split at whitespace into lines of at most 72 characters (quoted literals
+                stay in one piece); a list is taken as lines that are already split (each at most 72
+                characters). Defaults to None (all rows).
+            max_rows (int, optional):
+                The maximum number of rows to read (ROWCOUNT). Defaults to 200.
+            skip_rows (int, optional):
+                The number of rows to skip (ROWSKIPS), for paging. Defaults to 0.
+
+        Returns:
+            list[dict] | None:
+                The rows as dicts of field name and value (blanks stripped), or None in case of an
+                error (e.g. SAP's exception TABLE_NOT_AVAILABLE or NOT_AUTHORIZED - see last_error).
+
+        Example:
+            [
+                {'AGR_NAME': 'SAP_BR_MAINTENANCE_PLANNER', 'FROM_DAT': '20260101', 'TO_DAT': '99991231'},
+                ...
+            ]
+
+        """
+
+        self._thread_local.last_error = None
+
+        if not self._base_url:
+            self.log_error(
+                "Cannot read SAP table -> '%s' - the SAP object has been initialized without a base URL!", table
+            )
+            return None
+
+        table = table.upper() if isinstance(table, str) else ""
+        if not RFC_READ_TABLE_NAME_PATTERN.match(table):
+            self.log_error("Invalid SAP table name -> '%s'!", table)
+            return None
+        field_names = [field.upper() for field in fields if isinstance(field, str)]
+        invalid = [field for field in field_names if not RFC_READ_TABLE_NAME_PATTERN.match(field)]
+        if invalid or len(field_names) != len(fields):
+            self.log_error("Invalid field names for SAP table -> '%s': %s!", table, str(invalid or fields))
+            return None
+        for name, value, minimum in (("max_rows", max_rows, 1), ("skip_rows", skip_rows, 0)):
+            if isinstance(value, bool) or not isinstance(value, int) or value < minimum:
+                self.log_error("Invalid %s -> %s for SAP table -> '%s'!", name, str(value), table)
+                return None
+        try:
+            options = self._rfc_read_table_options(where)
+        except ValueError as value_error:
+            self.log_error("Invalid WHERE clause for SAP table -> '%s'; error -> %s", table, str(value_error))
+            return None
+
+        body = (
+            '<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" '
+            'xmlns:urn="urn:sap-com:document:sap:rfc:functions"><soapenv:Body><urn:RFC_READ_TABLE>'
+            "<QUERY_TABLE>{}</QUERY_TABLE><DELIMITER>|</DELIMITER><ROWCOUNT>{}</ROWCOUNT><ROWSKIPS>{}</ROWSKIPS>"
+            "<OPTIONS>{}</OPTIONS><FIELDS>{}</FIELDS><DATA></DATA>"
+            "</urn:RFC_READ_TABLE></soapenv:Body></soapenv:Envelope>"
+        ).format(
+            xml_escape(table),
+            max_rows,
+            skip_rows,
+            "".join("<item><TEXT>{}</TEXT></item>".format(xml_escape(line)) for line in options),
+            "".join("<item><FIELDNAME>{}</FIELDNAME></item>".format(xml_escape(field)) for field in field_names),
+        )
+        url = self._base_url + RFC_SOAP_PATH
+
+        self.logger.info(
+            "Read SAP table -> '%s' (fields -> %s, max rows -> %d, skip rows -> %d)...",
+            table,
+            ", ".join(field_names) or "all",
+            max_rows,
+            skip_rows,
+        )
+        # The WHERE clause holds business data - only at debug level:
+        self.logger.debug("SAP table -> '%s' WHERE -> %s", table, str(options))
+
+        try:
+            response = self.request_session().post(
+                url=url,
+                data=body.encode("utf-8"),
+                headers={"Content-Type": "text/xml; charset=utf-8", "Accept": "text/xml"},
+                timeout=REQUEST_TIMEOUT,
+            )
+        except requests.exceptions.RequestException as request_error:
+            self.log_error("Failed to read SAP table -> '%s'; request error -> %s", table, str(request_error))
+            return None
+
+        if response.status_code == HTTPStatus.UNAUTHORIZED:
+            # No retry - each failed logon counts towards locking the SAP user:
+            self.log_error(
+                "Failed to read SAP table -> '%s'; SAP rejected the login (HTTP 401) - check the credentials!", table
+            )
+            return None
+
+        root = None
+        if response.content:
+            try:
+                root = etree.fromstring(
+                    response.content,
+                    parser=etree.XMLParser(resolve_entities=False, no_network=True, remove_blank_text=False),
+                )
+            except etree.XMLSyntaxError:
+                root = None
+        if root is None:
+            self.log_error(
+                "Failed to read SAP table -> '%s'; status -> %s/%s; the answer is no SOAP response -> %s",
+                table,
+                response.status_code,
+                response.reason,
+                response.text[:300],
+            )
+            return None
+
+        def children(element: etree._Element, name: str) -> list[etree._Element]:
+            return [child for child in element if isinstance(child.tag, str) and etree.QName(child).localname == name]
+
+        def text_of(element: etree._Element, name: str) -> str:
+            found = children(element, name)
+            return (found[0].text or "") if found else ""
+
+        fault = next(
+            (el for el in root.iter() if isinstance(el.tag, str) and etree.QName(el).localname == "Fault"), None
+        )
+        if fault is not None or not response.ok:
+            # SAP names the exception of the function module in the fault detail, e.g. <Name>TABLE_NOT_AVAILABLE</Name>:
+            code = next(
+                (
+                    (el.text or "").strip()
+                    for el in (fault if fault is not None else root).iter()
+                    if isinstance(el.tag, str) and etree.QName(el).localname == "Name" and (el.text or "").strip()
+                ),
+                text_of(fault, "faultstring").strip() if fault is not None else "",
+            )
+            self.log_error(
+                "Failed to read SAP table -> '%s'; status -> %s/%s; error -> %s",
+                table,
+                response.status_code,
+                response.reason,
+                code or response.text[:300],
+            )
+            return None
+
+        result = next(
+            (
+                el
+                for el in root.iter()
+                if isinstance(el.tag, str) and etree.QName(el).localname == "RFC_READ_TABLE.Response"
+            ),
+            None,
+        )
+        field_layout = []
+        if result is not None:
+            for fields_element in children(result, "FIELDS"):
+                for item in children(fields_element, "item"):
+                    try:
+                        field_layout.append(
+                            (
+                                text_of(item, "FIELDNAME").strip(),
+                                int(text_of(item, "OFFSET")),
+                                int(text_of(item, "LENGTH")),
+                            )
+                        )
+                    except ValueError:
+                        field_layout = []
+                        break
+        if result is None or not field_layout:
+            self.log_error("Cannot interpret the response for SAP table -> '%s' - it has no field layout!", table)
+            return None
+
+        rows = []
+        for data_element in children(result, "DATA"):
+            for item in children(data_element, "item"):
+                # Slice by offset and length - a value may contain the delimiter:
+                line = text_of(item, "WA")
+                rows.append({name: line[offset : offset + length].strip() for name, offset, length in field_layout})
+
+        self.logger.debug("Read %d rows of SAP table -> '%s'.", len(rows), table)
+
+        return rows
 
     # end method definition
 
@@ -15487,5 +16058,451 @@ class SAP:
             params={"$expand": "to_Text"} if expand_items else None,
             label="G/L account -> {}/{}".format(chart_of_accounts, gl_account),
         )
+
+    # end method definition
+
+    # ------------------------------------------------------------------ SAP BW analytic queries (InA)
+    # InA ("Information Access") is the HTTP/JSON protocol of SAP Analysis for Office and SAP Analytics
+    # Cloud. Unlike OData it needs no service per query: every BW query the user is authorized for can
+    # be read, with filters, drill-down characteristics and their attributes defined in the request.
+    # Endpoint: <base_url>/sap/bw/ina (ICF node active); authorizations as for Analysis for Office
+    # (S_RS_COMP / S_RS_COMP1 plus the analysis authorizations of the InfoProvider). BW usually allows
+    # single sign-on only - use auth=KerberosAuth(). The methods share the thread's request session
+    # (authentication, sap-client, cookies) with OData; the InA CSRF token is kept apart from the OData
+    # tokens. Protocol notes, each learned from a failed request:
+    # * InA is stateful: the session cookies carry the opened queries - one InA session per thread.
+    # * A query needs a metadata request (StatefulServer) plus the processing steps VariableDefinition and
+    #   VariableSubmit before any data request - also when its variables are optional or exit-filled.
+    # * Filters belong into Definition.Filter - a DynamicFilter is silently ignored. Compounded
+    #   characteristics (e.g. 0FISCPER with the fiscal year variant) reject simple value filters.
+    # * Key figures are selected by filtering the measure structure on "<structure>.KEY"; a
+    #   MemberSelection is accepted but returns zeros.
+    # * After an invalid selection the InA session stays in an "invalid OLAP state" - reset_bw_session().
+    # * The number of row characteristics drives the runtime far more than the number of rows: slice
+    #   large extracts (per period, company code, ...) and run the slices in parallel threads.
+
+    def _bw_request(
+        self,
+        service: str,
+        body: dict | None = None,
+        timeout: float = REQUEST_TIMEOUT,
+        failure_message: str = "SAP BW request failed",
+    ) -> dict | None:
+        """Call an InA service: GET without a body (GetServerInfo), POST with a JSON body (GetResponse).
+
+        Args:
+            service (str):
+                The InA service, e.g. "GetServerInfo" or "GetResponse".
+            body (dict | None, optional):
+                The InA request. Defaults to None (GET).
+            timeout (float, optional):
+                Timeout in seconds. Defaults to REQUEST_TIMEOUT.
+            failure_message (str, optional):
+                Context for the error message.
+
+        Returns:
+            dict | None:
+                The InA response, or None if the request failed (see last_error).
+
+        """
+
+        self._thread_local.last_error = None
+        self._thread_local.bw_expired = False
+        if not self._base_url:
+            self.log_error("%s - the SAP object has been initialized without a base URL!", failure_message)
+            return None
+        session = self.request_session()
+        url = self._base_url.rstrip("/") + BW_INA_PATH + "/" + service
+        token_key = self._base_url.rstrip("/") + BW_INA_PATH  # never an OData service root
+        token = self._thread_local.csrf_tokens.get(token_key)
+        if body is not None and not token:
+            if self._bw_request(service="GetServerInfo", failure_message=failure_message) is None:
+                return None
+            token = self._thread_local.csrf_tokens.get(token_key)
+
+        self.logger.debug("Calling SAP BW InA service -> %s", url)
+        start = time.time()
+        try:
+            if body is None:
+                response = session.get(url=url, headers={"x-csrf-token": token or "Fetch"}, timeout=timeout)
+            else:
+                response = session.post(url=url, headers={"x-csrf-token": token}, json=body, timeout=timeout)
+        except requests.exceptions.RequestException as request_error:
+            if isinstance(self._auth, KerberosAuth) and isinstance(
+                request_error, (KerberosExchangeError, MutualAuthenticationError)
+            ):
+                self.log_error(
+                    "%s - Kerberos sign-on failed, check the ticket (klist); error -> %s",
+                    failure_message,
+                    str(request_error),
+                )
+            else:
+                self.log_error("%s - SAP BW request failed; error -> %s", failure_message, str(request_error))
+            return None
+        self._thread_local.bw_stats = {"seconds": round(time.time() - start, 1), "bytes": len(response.content)}
+
+        new_token = response.headers.get("x-csrf-token")
+        if new_token and new_token.lower() != "required":
+            self._thread_local.csrf_tokens[token_key] = new_token
+        if response.status_code == HTTPStatus.UNAUTHORIZED:
+            hint = (
+                "check the Kerberos ticket (klist)" if isinstance(self._auth, KerberosAuth) else "check the credentials"
+            )
+            self.log_error("%s - SAP BW rejected the login (HTTP 401): %s", failure_message, hint)
+            return None
+        if (
+            response.status_code == HTTPStatus.FORBIDDEN
+            and response.headers.get("x-csrf-token", "").lower() == "required"
+        ):
+            # The stateful session expired on the server: start a new one (opened queries are lost).
+            # Only a warning - the callers repeat the request once and log an error if that fails too.
+            self.reset_bw_session()
+            self._thread_local.bw_expired = True
+            self._thread_local.last_error = "{} - the SAP BW session expired (CSRF token required)".format(
+                failure_message
+            )
+            self.logger.warning("%s, starting a new one", self._thread_local.last_error)
+            return None
+        if not response.ok:
+            self.log_error("%s - HTTP %s: %s", failure_message, response.status_code, response.text[:300])
+            return None
+        try:
+            return response.json()
+        except ValueError:
+            self.log_error("%s - the answer is not JSON: %s", failure_message, response.text[:200])
+            return None
+
+    # end method definition
+
+    @staticmethod
+    def _bw_messages(response: dict) -> list[str]:
+        """Return the relevant BW messages of an InA response ("<number>: <text>").
+
+        Informational messages (e.g. 380, missing exchange rates of planning versions) are left out.
+
+        Args:
+            response (dict):
+                An InA response.
+
+        Returns:
+            list[str]:
+                The messages, possibly empty.
+
+        """
+
+        found = list(response.get("Messages") or [])
+        for grid in response.get("Grids") or []:
+            found += grid.get("Messages") or []
+
+        return [
+            "{}: {}".format(m.get("Number"), m.get("Text"))
+            for m in found
+            if m.get("Number") not in BW_IGNORED_MESSAGES and m.get("Text")
+        ]
+
+    # end method definition
+
+    def bw_request_stats(self) -> dict:
+        """Return runtime and response size of the calling thread's last BW request.
+
+        Returns:
+            dict:
+                {"seconds": float, "bytes": int} - empty before the first BW request.
+
+        """
+
+        return getattr(self._thread_local, "bw_stats", {})
+
+    # end method definition
+
+    def reset_bw_session(self) -> None:
+        """Discard the calling thread's session - e.g. after BW reported an invalid OLAP state.
+
+        The next request opens a new session; BW queries are opened again automatically. Cached
+        OData CSRF tokens of the thread are discarded too and fetched again when needed.
+        """
+
+        session = getattr(self._thread_local, "session", None)
+        if session is not None:
+            session.close()
+        self._thread_local.session = None
+        self._thread_local.bw_queries = {}
+
+    # end method definition
+
+    @tracer.start_as_current_span(attributes=OTEL_TRACING_ATTRIBUTES, name="get_bw_server_info")
+    def get_bw_server_info(self) -> dict | None:
+        """Return the BW server information (system ID, client, available InA services).
+
+        Returns:
+            dict | None:
+                The GetServerInfo response, or None if the request failed (see last_error).
+
+        Example:
+            {
+                'ServerInfo': {'SystemId': 'BW1', 'Client': '100', ...},
+                'Services': [{'Service': 'Analytics', ...}, ...]
+            }
+
+        """
+
+        return self._bw_request(service="GetServerInfo", failure_message="Cannot read the SAP BW server info")
+
+    # end method definition
+
+    @tracer.start_as_current_span(attributes=OTEL_TRACING_ATTRIBUTES, name="open_bw_query")
+    def open_bw_query(self, query: str) -> dict | None:
+        """Open a BW query in the calling thread's InA session and return its metadata.
+
+        Sends the metadata request and the two variable processing steps a query needs before any
+        data request. Variables are submitted empty: optional variables stay unset, exit
+        variables are filled by BW.
+
+        Args:
+            query (str):
+                The technical name of the query, e.g. "ZSALES_Q001".
+
+        Returns:
+            dict | None:
+                The query's metadata ("Cube": dimensions with attributes and members, variables,
+                fixed filter), or None if it cannot be opened (e.g. no authorization, see last_error).
+
+        Example:
+            {
+                'Query': {...},
+                'Dimensions': [
+                    {
+                        'Name': '0COMP_CODE',
+                        'Description': 'Company Code',
+                        'DimensionType': 3,
+                        'Attributes': [{'Name': '0COMP_CODE.KEY', ...}, {'Name': '0COMP_CODE.MEDIUM_TEXT', ...}],
+                        ...
+                    },
+                    {'Name': '<key figure structure>', 'DimensionType': 2, 'Members': [...], ...},
+                    ...
+                ],
+                'Variables': [...],
+                'FixedFilter': {...},
+                ...
+            }
+
+        """
+
+        for _ in range(2):  # a second time only if the server session expired
+            self.request_session()
+            queries = getattr(self._thread_local, "bw_queries", None)
+            if queries is None:
+                queries = self._thread_local.bw_queries = {}
+            queries[query] = "pyxecm-" + uuid.uuid4().hex[:12]
+            data_source = {"ObjectName": query, "Type": "Query", "InstanceId": queries[query]}
+            failure = "Cannot open SAP BW query -> '{}'".format(query)
+            response = self._bw_request(
+                service="GetResponse",
+                body={
+                    "Metadata": {
+                        "Context": "Analytics",
+                        "Expand": ["Cube"],
+                        "DataSource": data_source,
+                        "Options": ["StatefulServer"],
+                    }
+                },
+                timeout=BW_INA_TIMEOUT,
+                failure_message=failure,
+            )
+            if response is not None and "Cube" not in response:
+                self.log_error("%s: %s", failure, "; ".join(self._bw_messages(response)) or "no metadata")
+                response = None
+            for step in ("VariableDefinition", "VariableSubmit"):
+                if response is None:
+                    break
+                if (
+                    self._bw_request(
+                        service="GetResponse",
+                        body={
+                            "Analytics": {
+                                "DataSource": data_source,
+                                "ProcessingStep": step,
+                                "Definition": {"Variables": []},
+                            }
+                        },
+                        timeout=BW_INA_TIMEOUT,
+                        failure_message=failure,
+                    )
+                    is None
+                ):
+                    response = None
+            if response is not None or not self._thread_local.bw_expired:
+                break
+        if response is None:
+            queries.pop(query, None)
+            if self._thread_local.bw_expired:
+                self.log_error("%s", self._thread_local.last_error)
+            return None
+
+        return response["Cube"]
+
+    # end method definition
+
+    @tracer.start_as_current_span(attributes=OTEL_TRACING_ATTRIBUTES, name="get_bw_result_set")
+    def get_bw_result_set(
+        self,
+        query: str,
+        rows: dict[str, list[str]],
+        filters: dict[str, list[str]] | None = None,
+        measure_structure: str | None = None,
+        measures: list[str] | None = None,
+        timeout: float = BW_INA_TIMEOUT,
+    ) -> dict | None:
+        """Run a BW query and return its result set (grid) - read it with iter_bw_rows().
+
+        The query is opened first if needed (open_bw_query()).
+
+        Args:
+            query (str):
+                The technical name of the query.
+            rows (dict[str, list[str]]):
+                The characteristics on the rows axis and the attributes to return for each, e.g.
+                {"0COMP_CODE": ["KEY", "MEDIUM_TEXT"]} - the part after "<dimension>." of the
+                attribute names in the query metadata.
+            filters (dict[str, list[str]] | None, optional):
+                {characteristic: [values]} - values of one characteristic are ORed, characteristics
+                are ANDed. Defaults to None.
+            measure_structure (str | None, optional):
+                The query's key figure structure (the dimension of type 2 in the metadata), put on
+                the columns axis. Defaults to None (the query's default columns).
+            measures (list[str] | None, optional):
+                The key figures (members of measure_structure) to return. Defaults to None (all).
+            timeout (float, optional):
+                Timeout in seconds. Defaults to BW_INA_TIMEOUT.
+
+        Returns:
+            dict | None:
+                The grid (axes, cells), or None if the request failed (see last_error).
+
+        Example:
+            {
+                'Axes': [
+                    {
+                        'Name': 'ROWS',
+                        'TupleCount': 3,
+                        'Dimensions': [
+                            {'Name': '0COMP_CODE', 'Attributes': [{'Name': '0COMP_CODE.KEY', 'Values': [...]}, ...]}
+                        ],
+                        'Tuples': [{'MemberIndexes': [0, 1, 2]}],
+                        ...
+                    },
+                    {'Name': 'COLUMNS', 'TupleCount': 1, ...},
+                ],
+                'Cells': {'Values': [1250.0, 980.5, 2230.5], ...},
+                ...
+            }
+
+        """
+
+        selections = [
+            {"SetOperand": {"FieldName": field, "Elements": [{"Comparison": "=", "Low": v} for v in values]}}
+            for field, values in (filters or {}).items()
+        ]
+        if measure_structure and measures:
+            selections.append(
+                {
+                    "SetOperand": {
+                        "FieldName": measure_structure + ".KEY",
+                        "Elements": [{"Comparison": "=", "Low": m} for m in measures],
+                    }
+                }
+            )
+        dimensions = [
+            {"Name": dim, "Axis": "Rows", "Attributes": [{"Name": "{}.{}".format(dim, a)} for a in attributes]}
+            for dim, attributes in rows.items()
+        ]
+        if measure_structure:
+            dimensions.append({"Name": measure_structure, "Axis": "Columns"})
+        definition = {
+            "Dimensions": dimensions,
+            "ResultSetFeatureRequest": {
+                "ResultEncoding": "None",
+                "ResultFormat": "Version2",
+                "ReturnEmptyJsonResultSet": True,
+            },
+        }
+        if selections:
+            definition["Filter"] = {"Selection": {"Operator": {"Code": "And", "SubSelections": selections}}}
+
+        self.logger.debug("Read SAP BW query -> '%s'; rows -> %s; filters -> %s", query, list(rows), filters)
+        failure = "Cannot read SAP BW query -> '{}'".format(query)
+        for _ in range(2):  # a second time only if the session expired (the query is no longer open)
+            if (
+                query not in (getattr(self._thread_local, "bw_queries", None) or {})
+                and self.open_bw_query(query) is None
+            ):
+                return None
+            response = self._bw_request(
+                service="GetResponse",
+                body={
+                    "Analytics": {
+                        "DataSource": {
+                            "ObjectName": query,
+                            "Type": "Query",
+                            "InstanceId": self._thread_local.bw_queries[query],
+                        },
+                        "Definition": definition,
+                    }
+                },
+                timeout=timeout,
+                failure_message=failure,
+            )
+            if response is not None or not self._thread_local.bw_expired:
+                break
+        if response is None:
+            if self._thread_local.bw_expired:
+                self.log_error("%s", self._thread_local.last_error)
+            return None
+        grid = (response.get("Grids") or [{}])[0]
+        if "Axes" not in grid:
+            self.log_error("%s: %s", failure, "; ".join(self._bw_messages(response)) or "empty result")
+            return None
+
+        return grid
+
+    # end method definition
+
+    @staticmethod
+    def iter_bw_rows(grid: dict) -> Iterator[tuple[dict[str, str], list]]:
+        """Yield the data rows of a BW result set: (attributes, cell values).
+
+        Total rows (member "SUMME" in any row characteristic) are left out.
+
+        Args:
+            grid (dict):
+                A result set of get_bw_result_set().
+
+        Yields:
+            tuple[dict[str, str], list]:
+                {"<dimension>.<attribute>": value, ...} and the row's cell values, one per column
+                (e.g. per key figure), None for empty cells.
+
+        """
+
+        axes = {axis["Name"]: axis for axis in grid["Axes"]}
+        row_axis = axes["ROWS"]
+        n_cols = (axes.get("COLUMNS") or {}).get("TupleCount") or 1
+        columns: dict[str, list] = {}
+        key_names = []
+        for dimension, tuple_ in zip(row_axis["Dimensions"], row_axis["Tuples"], strict=True):
+            index = tuple_["MemberIndexes"]
+            index = index["Values"] if isinstance(index, dict) else index
+            for attribute in dimension["Attributes"]:
+                values = attribute["Values"]
+                values = values["Values"] if isinstance(values, dict) else values
+                columns[attribute["Name"]] = [values[i] for i in index]
+                if attribute["Name"].endswith(".KEY"):
+                    key_names.append(attribute["Name"])
+        cells = grid["Cells"]["Values"]
+        cells = cells["Values"] if isinstance(cells, dict) else cells
+        for i in range(row_axis["TupleCount"]):
+            if any(columns[k][i] == BW_TOTAL_MEMBER for k in key_names):
+                continue
+            yield {name: values[i] for name, values in columns.items()}, cells[i * n_cols : (i + 1) * n_cols]
 
     # end method definition

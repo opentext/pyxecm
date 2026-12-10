@@ -24,6 +24,7 @@ from pyxecm import AVTS, OTAC, OTAWP, OTCA, OTCS, OTDS, OTIV, OTKD, OTPD, CoreSh
 from .exceptions import WaitTimeoutError
 from .k8s import K8s
 from .m365 import M365
+from .m365_models import M365TeamsAppQueryModel
 from .payload import Payload
 from .settings import Settings
 from .wait import WaitBudget, wait_until
@@ -274,7 +275,7 @@ class Customizer:
 
             # Check if the app is already installed in the apps catalog
             # ideally we want to use the
-            app_exist = False
+            app = None
 
             # If the App External ID is provided via Env variable then we
             # prefer to use it instead of the App name:
@@ -284,20 +285,17 @@ class Customizer:
                     self.settings.m365.teams_app_name,
                     self.settings.m365.teams_app_external_id,
                 )
-                response = m365_object.get_teams_apps(
-                    filter_expression="externalId eq '{}'".format(
-                        self.settings.m365.teams_app_external_id,
-                    ),
+                apps = m365_object.get_teams_apps(
+                    query=M365TeamsAppQueryModel(external_id=self.settings.m365.teams_app_external_id),
                 )
                 # this should always be True as ID is unique:
-                app_exist = m365_object.exist_result_item(
-                    response=response,
-                    key="externalId",
-                    value=self.settings.m365.teams_app_external_id,
+                app = next(
+                    (item for item in apps or [] if item.external_id == self.settings.m365.teams_app_external_id),
+                    None,
                 )
             # If the app could not be found via the external ID we fall back to
             # search for the app by name:
-            if not app_exist:
+            if not app:
                 if self.settings.m365.teams_app_external_id:
                     self.logger.info(
                         "Could not find M365 Teams App by external ID -> %s. Try to lookup the app by name -> '%s' instead...",
@@ -308,23 +306,20 @@ class Customizer:
                     "Check if M365 Teams App -> '%s' is already installed in catalog (using app name)...",
                     self.settings.m365.teams_app_name,
                 )
-                response = m365_object.get_teams_apps(
-                    filter_expression="contains(displayName, '{}')".format(
-                        self.settings.m365.teams_app_name,
-                    ),
+                apps = m365_object.get_teams_apps(
+                    query=M365TeamsAppQueryModel(display_name_contains=self.settings.m365.teams_app_name),
                 )
-                app_exist = m365_object.exist_result_item(
-                    response=response,
-                    key="displayName",
-                    value=self.settings.m365.teams_app_name,
+                app = next(
+                    (item for item in apps or [] if item.display_name == self.settings.m365.teams_app_name),
+                    None,
                 )
-            if app_exist:
+            if app:
                 # We double check that we have the effective name of the app
                 # in the catalog to avoid errors when the app is looked up
                 # by its wrong name in the customizer automation. This can
                 # happen if the app is installed manually or the environment
                 # variable is set to a wrong name.
-                app_catalog_name = m365_object.get_result_value(response=response, key="displayName")
+                app_catalog_name = app.display_name
                 if app_catalog_name != self.settings.m365.teams_app_name:
                     self.logger.warning(
                         "The Extended ECM app name -> '%s' in the M365 Teams catalog does not match the defined app name -> '%s'!",
@@ -335,19 +330,10 @@ class Customizer:
                     self.settings.m365.teams_app_name = app_catalog_name
                     # Align the name in the M365 object config dict with the existing name in the catalog.
                     m365_object.config()["teamsAppName"] = app_catalog_name
-                app_internal_id = m365_object.get_result_value(
-                    response=response,
-                    key="id",
-                    index=0,
-                )  # 0 = Index = first item
+                app_internal_id = app.id
                 # Store the internal ID for later use
                 m365_object.config()["teamsAppInternalId"] = app_internal_id
-                app_catalog_version = m365_object.get_result_value(
-                    response=response,
-                    key="version",
-                    index=0,
-                    sub_dict_name="appDefinitions",
-                )
+                app_catalog_version = app.version
                 self.logger.info(
                     "M365 Teams App -> '%s' (external ID = %s) is already in app catalog with app internal ID -> %s and version -> %s. Check if we have a newer version to upload...",
                     self.settings.m365.teams_app_name,
@@ -359,21 +345,18 @@ class Customizer:
                 app_download_version = m365_object.extract_version_from_app_manifest(
                     app_path=app_path,
                 )
-                if app_catalog_version < app_download_version:
+                if app_catalog_version and app_download_version and app_catalog_version < app_download_version:
                     self.logger.info(
                         "Upgrading Extended ECM Teams App in catalog from version -> %s to version -> %s...",
                         app_catalog_version,
                         app_download_version,
                     )
-                    response = m365_object.upload_teams_app(
+                    uploaded_app = m365_object.upload_teams_app(
                         app_path=app_path,
                         update_existing_app=True,
                         app_catalog_id=app_internal_id,
                     )
-                    app_internal_id = m365_object.get_result_value(
-                        response=response,
-                        key="teamsAppId",
-                    )
+                    app_internal_id = uploaded_app.id if uploaded_app else None
                     if app_internal_id:
                         self.logger.info(
                             "Successfully upgraded Extended ECM Teams App -> '%s' (external ID = %s). Internal App ID -> %s",
@@ -401,14 +384,11 @@ class Customizer:
                     self.settings.m365.teams_app_name,
                     self.settings.m365.teams_app_external_id,
                 )
-                response = m365_object.upload_teams_app(
+                uploaded_app = m365_object.upload_teams_app(
                     app_path=file_path,
                     update_existing_app=False,
                 )
-                app_internal_id = m365_object.get_result_value(
-                    response=response,
-                    key="id",  # for new installs it is NOT "teamsAppId" but "id" as we use a different M365 Graph API endpoint !!!
-                )
+                app_internal_id = uploaded_app.id if uploaded_app else None
                 if app_internal_id:
                     self.logger.info(
                         "Successfully installed Extended ECM Teams App -> '%s' (external ID = %s). Internal App ID -> %s",

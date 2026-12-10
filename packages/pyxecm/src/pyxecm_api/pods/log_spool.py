@@ -5,8 +5,9 @@ of the Customizer (the spool). That file is read with the line index of the payl
 pod log of any size can be searched, filtered and paged through, while it grows.
 
 Everybody who looks at the same log shares one copy. A copy nobody read for a while
-(pod_log_idle_seconds) is stopped and deleted; following stops when the copy reaches
-pod_log_max_bytes.
+(pod_log_idle_seconds) is stopped and deleted - sooner (pod_log_reuse_seconds) when
+pod_log_max_sessions logs are followed and another one is opened; following stops when the
+copy reaches pod_log_max_bytes.
 """
 
 __author__ = "Dr. Marc Diefenbruch"
@@ -171,8 +172,21 @@ class LogSpool:
                 del self._sessions[session.id]
                 session.delete()
 
-            if sum(session.running() for session in self._sessions.values()) >= self._settings.pod_log_max_sessions:
-                raise TooManySessionsError
+            running = [session for session in self._sessions.values() if session.running()]
+            if len(running) >= self._settings.pod_log_max_sessions:
+                # An open viewer reads its log every few seconds: the copy read longest ago
+                # makes room if nobody has read it for a while (its window was closed). A
+                # viewer that comes back to it gets the log opened again.
+                oldest = min(running, key=lambda session: session.last_read)
+                if time.monotonic() - oldest.last_read <= self._settings.pod_log_reuse_seconds:
+                    raise TooManySessionsError
+                logger.info(
+                    "Making room: nobody reads the log -> %s of pod -> '%s'",
+                    oldest.path or oldest.source,
+                    oldest.target.pod,
+                )
+                del self._sessions[oldest.id]
+                oldest.delete()
 
             session_id = uuid.uuid4().hex
             spool = os.path.join(self._settings.pod_log_spool_dir, session_id + ".log")

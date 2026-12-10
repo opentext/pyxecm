@@ -1461,6 +1461,33 @@ Each list element can include a switch called `enabled` to turn them on or off (
 
 In addition, the `name` must be the exact file name of the ZIP package. A value for `description` is optional.
 
+Transport packages are deployed one after the other in the order of the list. To save time, packages that do not depend on each other can be deployed in parallel: give them the same `parallel_group` (str, optional). The rules are:
+
+- Consecutive list elements with the same `parallel_group` are deployed at the same time. The whole group is finished before the next list element starts.
+- A list element without `parallel_group`, or with a different group name, is deployed after everything before it - so the order of the list still defines the order between groups and single packages.
+- At most `transport_parallel_workers` packages are deployed at the same time (customizer setting, environment variable `TRANSPORT_PARALLEL_WORKERS`, default `4`). With a value of `1` all packages are deployed one after the other, even if groups are defined.
+- A payload without `parallel_group` is processed exactly as before.
+
+Only put packages into the same group if none of them needs objects of another one in the group (for example a content package that needs a folder created by another content package), and if they do not contain the same object. The same applies to `contentTransportPackages` and `transportPackagesPost`.
+
+A part of the deployment time is needed to unpack a package. This part does not need other packages and can be done earlier:
+
+- `unpack_ahead` (bool, optional, default `false`): the package is uploaded and unpacked in the background, starting with the payload section, while earlier packages are deployed. The order of the deployments does not change. If this fails, the package is unpacked during its deployment as usual.
+- `exclusive` (bool, optional, default `false`): no package is unpacked in the background while this package is deployed. Running background jobs are finished before, jobs that have not been started are dropped (these packages are unpacked during their deployment). Use it for packages that create custom columns.
+- At most `transport_unpack_ahead_workers` packages are unpacked in the background at the same time (customizer setting, environment variable `TRANSPORT_UNPACK_AHEAD_WORKERS`, default `2`). With a value of `0` no package is unpacked ahead.
+
+=== "Terraform / HCL"
+
+    ```terraform
+    contentTransportPackages = [
+      { url = "...", name = "Content A.zip", parallel_group = "content-1" },
+      { url = "...", name = "Content B.zip", parallel_group = "content-1" },  # in parallel with A
+      { url = "...", name = "Content C.zip" },                                # after A and B
+      { url = "...", name = "Content D.zip", parallel_group = "content-2" },  # after C
+      { url = "...", name = "Content E.zip", parallel_group = "content-2" },  # in parallel with D
+    ]
+    ```
+
 === "Terraform / HCL"
 
     ```terraform
@@ -2490,7 +2517,7 @@ For mass loading and generation of workspaces, documents, items and classificati
 
 #### bulkDatasources
 
-Before you can bulk load workspaces, workspace relationships, or documents you have to declare the used data sources. `bulkDatasources` is a list of datasources. Each list element can include a switch called `enabled` to turn them on or off (the default is `true`). This switch can be controlled by a Terraform variable (or could just be `false` or `true`). First, a data source needs a `type`. Supported types are `excel` (Microsoft Excel workbooks), `servicenow` (ServiceNow REST API), `otmm` (OpenText Media Management REST API), `otcs` (OpenText Content Management REST API), `pht` (internal OpenText System for Product Master Data, REST API), `json` (JSON files), `csv` (comma-separated values), and `xml` (XML files, or whole directories / zip files of XML files). Based on the selected `type` data sources may have many specific fields to configure the specifics of the data source and define how to connect to the data source.
+Before you can bulk load workspaces, workspace relationships, or documents you have to declare the used data sources. `bulkDatasources` is a list of datasources. Each list element can include a switch called `enabled` to turn them on or off (the default is `true`). This switch can be controlled by a Terraform variable (or could just be `false` or `true`). First, a data source needs a `type`. Supported types are `excel` (Microsoft Excel workbooks), `servicenow` (ServiceNow REST API), `otmm` (OpenText Media Management REST API), `otcs` (OpenText Content Management REST API), `sat` (OpenText Software Asset Tracker, formerly PHT, REST API; the former type name `pht` still works), `json` (JSON files), `csv` (comma-separated values), and `xml` (XML files, or whole directories / zip files of XML files). Based on the selected `type` data sources may have many specific fields to configure the specifics of the data source and define how to connect to the data source.
 
 The following settings can be applied to all data source types:
 
@@ -2587,9 +2614,10 @@ OpenText Content Management / Content Server specific settings (fields):
 ServiceNow specific settings (fields):
 
 - `sn_base_url` (str, mandatory) - ServiceNow base URL
-- `sn_auth_type` (str, optional, default = `basic`) - authentication type of ServiceNow
-- `sn_username` (str, optional, default = "") - user name used with ServiceNow
-- `sn_password` (str, optional, default = "") - password of the provided user
+- `sn_auth_type` (str, optional, default = `basic`) - authentication type of ServiceNow: `basic` (a named ServiceNow user), `oauth` (client credentials) or `ad` (the AD user through the single sign-on of the instance, e.g. OpenText IAM)
+- `sn_username` (str, optional, default = "") - user name used with ServiceNow (for `ad` the login of the AD user, e.g. the e-mail address)
+- `sn_password` (str, optional, default = "") - password of the provided user (for `ad` the AD password)
+- `sn_sso_id` (str, optional, default = "") - only for `ad`: the sys_id of the single sign-on provider (glide_sso_id); looked up for the user if not given
 - `sn_client_id` (str, optional, default = None) - client ID of ServiceNow
 - `sn_client_secret` (str, optional, default = None) - client secret of ServiceNow
 - `sn_table_name` (str, optional, default = `u_kb_template_technical_article_public`) - name of the table used for the Knowledge Base Articles
@@ -2613,20 +2641,20 @@ OpenText Media management specific settings (fields):
 - `otmm_product_exclusions` (list, optional, default = `[]`) - black list of products to exclude
 - `otmm_product_inclusions` (list, optional, default = `[]`) - white list of products to include
 
-OpenText Product Hierarchy Tracker (PHT) specific settings (fields):
+OpenText Software Asset Tracker (SAT, formerly Product Hierarchy Tracker PHT) specific settings (fields). The data source type is `sat` (or the former `pht`) and the fields start with `sat_` (or the former `pht_`, e.g. `pht_base_url`; `sat_` wins if both are given). The data is read with the `SAT` class (token login: the user name is the SAT token name and the password the access token):
 
-- `pht_base_url` (str, mandatory) - PHT base URL
-- `pht_username` (str, optional, default = "") - name of the user for the data retrieval
-- `pht_password` (str, optional, default = "") - password of the given user
-- `pht_business_unit_exclusions` (list, optional, default = `[]`) - black list for Business Units to exclude
-- `pht_business_unit_inclusions` (list, optional, default = `[]`) - white list for Business Units to include
-- `pht_product_exclusions` (list, optional, default = `[]`) - black list of products to exclude
-- `pht_product_inclusions` (list, optional, default = `[]`) - white list of products to include
-- `pht_product_category_exclusions` (list, optional, default = [])
-- `pht_product_category_inclusions` (list, optional, default = [])
-- `pht_product_status_exclusions` (list, optional, default = [])
-- `pht_product_status_inclusions` (list, optional, default = [])
-- `pht_product_attributes` (list, optional, default = []) - a list of attribute names that should be extracted and added as columns to the data frame
+- `sat_base_url` (str, mandatory) - SAT base URL
+- `sat_username` (str, optional, default = "") - name of the user for the data retrieval
+- `sat_password` (str, optional, default = "") - password of the given user
+- `sat_business_unit_exclusions` (list, optional, default = `[]`) - black list for Business Units to exclude
+- `sat_business_unit_inclusions` (list, optional, default = `[]`) - white list for Business Units to include
+- `sat_product_exclusions` (list, optional, default = `[]`) - black list of products to exclude
+- `sat_product_inclusions` (list, optional, default = `[]`) - white list of products to include
+- `sat_product_category_exclusions` (list, optional, default = [])
+- `sat_product_category_inclusions` (list, optional, default = [])
+- `sat_product_status_exclusions` (list, optional, default = [])
+- `sat_product_status_inclusions` (list, optional, default = [])
+- `sat_product_attributes` (list, optional, default = []) - a list of attribute names that should be extracted and added as columns to the data frame
 
 Filesystem specific settings (fields):
 

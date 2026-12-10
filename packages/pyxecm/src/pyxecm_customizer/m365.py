@@ -4,7 +4,7 @@ See also https://learn.microsoft.com/en-us/graph/
 """
 
 __author__ = "Dr. Marc Diefenbruch"
-__copyright__ = "Copyright (C) 2024-2025, OpenText"
+__copyright__ = "Copyright (C) 2024-2026, OpenText"
 __credits__ = ["Kai-Philip Gatzweiler"]
 __maintainer__ = "Dr. Marc Diefenbruch"
 __email__ = "mdiefenb@opentext.com"
@@ -18,6 +18,7 @@ import sys
 import time
 import urllib.parse
 import zipfile
+from collections.abc import Iterator
 from datetime import UTC, datetime
 from http import HTTPStatus
 from importlib.metadata import version
@@ -25,9 +26,41 @@ from typing import Literal
 from urllib.parse import quote
 
 import requests
+from pydantic import BaseModel, ValidationError
 from pyxecm.helper import HTTP
 
 from .browser_automation import BrowserAutomation
+from .m365_models import (
+    M365ChannelQueryModel,
+    M365ChannelResponseModel,
+    M365ChannelTabQueryModel,
+    M365ChannelTabResponseModel,
+    M365DirectoryObjectResponseModel,
+    M365DriveResponseModel,
+    M365GroupMemberQueryModel,
+    M365GroupModel,
+    M365GroupQueryModel,
+    M365GroupResponseModel,
+    M365LicenseDetailResponseModel,
+    M365ODataIterator,
+    M365ODataReadError,
+    M365PageSectionResponseModel,
+    M365QueryModel,
+    M365SitePageResponseModel,
+    M365SiteQueryModel,
+    M365SiteResponseModel,
+    M365TeamResponseModel,
+    M365TeamsAppDefinitionResponseModel,
+    M365TeamsAppInstallationQueryModel,
+    M365TeamsAppInstallationResponseModel,
+    M365TeamsAppQueryModel,
+    M365TeamsAppResponseModel,
+    M365UserModel,
+    M365UserQueryModel,
+    M365UserResponseModel,
+    M365WebPartResponseModel,
+    odata_query_string,
+)
 
 APP_NAME = "pyxecm"
 APP_VERSION = version("pyxecm")
@@ -470,7 +503,8 @@ class M365:
                     if not new_token:
                         self.logger.error("Re-authentication failed; aborting request.")
                         return None
-                    headers = self.request_header()
+                    # Only the token changes - keep the other headers (e.g. ConsistencyLevel, Content-Type):
+                    headers = {**headers, "Authorization": self.request_header()["Authorization"]}
                     retries += 1
                 # Throttling and server errors: honor Retry-After if present
                 elif response.status_code in [429, 503] and retries < REQUEST_MAX_RETRIES:
@@ -609,177 +643,143 @@ class M365:
 
     # end method definition
 
-    def exist_result_item(
+    def _iter_collection[T: BaseModel](
         self,
-        response: dict | None,
-        key: str,
-        value: str,
-        sub_dict_name: str = "",
-    ) -> bool:
-        """Check existence of key / value pair in the response properties of an MS Graph API call.
+        url: str,
+        model: type[T],
+        query: M365QueryModel,
+        label: str,
+        headers: dict | None = None,
+        show_error: bool = True,
+    ) -> M365ODataIterator[T]:
+        """Return an iterator that reads the entities of a Graph collection page by page.
+
+        The foundation of the list and iterator methods (get_users() / iter_users(), ...). The query model
+        builds the OData query options ($filter, $select, $orderby, $expand, $search); the pages are read by
+        following the @odata.nextLink of each response (server-driven paging). $top (the page size) is only
+        sent to endpoints that support it - the limit is always applied while reading. Advanced queries on
+        directory objects get the header "ConsistencyLevel: eventual" (and $count=true from the query model).
 
         Args:
-            response (dict | None):
-                REST response from an MS Graph REST Call.
-            key (str):
-                The property name (key).
-            value (str):
-                The value to find in the item with the matching key
-            sub_dict_name (str, optional):
-                Some MS Graph API calls include nested dict structures that can be requested
-                with an "expand" query parameter. In such a case we use the sub_dict_name to
-                access it.
+            url (str):
+                The URL of the collection, e.g. self.config()["usersUrl"]. It may already have query options.
+            model (type[T]):
+                The response model the entities are validated into.
+            query (M365QueryModel):
+                The criteria, properties, sort order, limit and page size.
+            label (str):
+                The (plural) name of the entities for log messages, e.g. "users".
+            headers (dict | None, optional):
+                The request header. Defaults to None (the header of the application, see request_header()).
+            show_error (bool, optional):
+                Log a failed request as an error (True) or not at all (False). Defaults to True.
 
         Returns:
-            bool:
-                True if the value was found, False otherwise
+            M365ODataIterator[T]:
+                The iterator over the entities (see M365ODataIterator.failed for errors).
 
         """
 
-        if not response:
-            return False
-        if "value" not in response:
-            return False
+        params = query.to_odata()
+        limit = query.limit
+        if query.SUPPORTS_TOP:
+            params["$top"] = str(min(query.page_size, limit) if limit else query.page_size)
+        request_header = headers or self.request_header()
+        if query.is_advanced():
+            request_header = {**request_header, "ConsistencyLevel": "eventual"}
+        first_url = url
+        if params:
+            first_url += ("&" if "?" in url else "?") + odata_query_string(params)
 
-        values = response["value"]
-        if not values or not isinstance(values, list):
-            return False
+        self.logger.debug("Get M365 %s (limit -> %s); calling -> %s", label, str(limit), first_url)
 
-        if not sub_dict_name:
-            for item in values:
-                if value == item[key]:
-                    return True
-        else:
-            for item in values:
-                if sub_dict_name not in item:
-                    return False
-                if value == item[sub_dict_name][key]:
-                    return True
+        def read_entities() -> Iterator[T]:
+            count = 0
+            next_url = first_url
+            while next_url:
+                response = self.do_request(
+                    url=next_url,
+                    method="GET",
+                    headers=request_header,
+                    timeout=REQUEST_TIMEOUT,
+                    failure_message="Failed to get M365 {}".format(label),
+                    show_error=show_error,
+                )
+                if response is None:
+                    raise M365ODataReadError
+                for entity in response.get("value") or []:
+                    if limit is not None and count >= limit:
+                        return
+                    try:
+                        yield model.model_validate(entity)
+                    except ValidationError as validation_error:
+                        self.logger.error("Cannot interpret M365 %s; error -> %s", label, str(validation_error))
+                        raise M365ODataReadError from validation_error
+                    count += 1
+                if limit is not None and count >= limit:
+                    return
+                next_url = response.get("@odata.nextLink")
 
-        return False
+        return M365ODataIterator(read_entities())
 
     # end method definition
 
-    def get_result_value(
+    def _get_entity[T: BaseModel](
         self,
-        response: dict | None,
-        key: str,
-        index: int = 0,
-        sub_dict_name: str = "",
-    ) -> str | None:
-        """Get value of a result property with a given key of an MS Graph API call.
+        url: str,
+        model: type[T],
+        label: str,
+        headers: dict | None = None,
+        show_error: bool = True,
+        method: str = "GET",
+        json_data: dict | None = None,
+    ) -> T | None:
+        """Send a request that returns one entity and validate it into a response model.
+
+        Used by the single getters (get_user(), get_team(), ...) and by the create methods that return the new
+        entity (add_user(), add_group(), ...).
 
         Args:
-            response (dict | None):
-                REST response from an MS Graph REST Call.
-            key (str):
-                The property name (key).
-            index (int, optional):
-                Index to use (1st element has index 0).
-                Defaults to 0.
-            sub_dict_name (str, optional):
-                Some MS Graph API calls include nested dict structures that can
-                be requested with an "expand" query parameter. In such
-                a case we use the sub_dict_name to access it.
+            url (str):
+                The URL of the entity (or of the collection to create the entity in).
+            model (type[T]):
+                The response model.
+            label (str):
+                The entity for log messages, e.g. "user -> 'jdoe@example.com'".
+            headers (dict | None, optional):
+                The request header. Defaults to None (the header of the application, see request_header()).
+            show_error (bool, optional):
+                Log a failed request as an error (True) or not at all (False). Defaults to True.
+            method (str, optional):
+                The HTTP method. Defaults to "GET".
+            json_data (dict | None, optional):
+                The request body (create requests). Defaults to None.
 
         Returns:
-            str | None:
-                The value for the key, None otherwise.
+            T | None:
+                The entity, or None if the request fails (e.g. because the entity doesn't exist) or the
+                response can't be interpreted.
 
         """
 
-        if not response:
-            return None
-        if "value" not in response:  # If Graph APIs are called with specific IDs (and not name lookups)
-            # they may not return a list of dicts called "value" but a single dict directly
-            if sub_dict_name and sub_dict_name in response:
-                sub_structure = response[sub_dict_name]
-                # also the substructure could be a list
-                if isinstance(sub_structure, list):
-                    sub_structure = sub_structure[index]
-                return sub_structure[key]
-            elif key in response:
-                return response[key]
-            else:
-                return None
+        self.logger.debug("%s M365 %s; calling -> %s", "Get" if method == "GET" else "Create", label, url)
 
-        values = response["value"]
-        if not values or not isinstance(values, list) or len(values) - 1 < index:
+        response = self.do_request(
+            url=url,
+            method=method,
+            headers=headers or self.request_header(),
+            json_data=json_data,
+            timeout=REQUEST_TIMEOUT,
+            failure_message="Failed to {} M365 {}".format("get" if method == "GET" else "create", label),
+            show_error=show_error,
+        )
+        if response is None:
             return None
 
-        if not sub_dict_name:
-            return values[index][key]
-        else:
-            sub_structure = values[index][sub_dict_name]
-            if isinstance(sub_structure, list):
-                # here we assume it is the first element of the
-                # substructure. If really required for specific
-                # use cases we may introduce a second index in
-                # the future.
-                sub_structure = sub_structure[0]
-            return sub_structure[key]
-
-    # end method definition
-
-    def lookup_result_value(
-        self,
-        response: dict,
-        key: str,
-        value: str,
-        return_key: str,
-        sub_dict_name: str = "",
-    ) -> str | None:
-        """Look up a property value for a provided key-value pair of a REST response.
-
-        Args:
-            response (dict):
-                The REST response from an MS Graph REST call, containing property data.
-            key (str):
-                Property name (key) to match in the response.
-            value (str):
-                Value to find in the item with the matching key.
-            return_key (str):
-                Name of the dictionary key whose value should be returned.
-            sub_dict_name (str, optional):
-                Some MS Graph API calls include nested dict structures that can
-                be requested with an "expand" query parameter. In such
-                a case we use the sub_dict_name to access it.
-
-        Returns:
-            str | None:
-                The value of the property specified by "return_key" if found,
-                or None if the lookup fails.
-
-        """
-
-        if not response:
-            return None
-
-        results = response.get("value", response)
-
-        # check if results is a list or a dict (both is possible -
-        # dependent on the actual REST API):
-        if isinstance(results, dict):
-            # result is a dict - we don't need index value:
-            if sub_dict_name and sub_dict_name in results:
-                results = results[sub_dict_name]
-            if key in results and results[key] == value and return_key in results:
-                return results[return_key]
-            else:
-                return None
-        elif isinstance(results, list):
-            # result is a list - we need index value
-            for result in results:
-                if sub_dict_name and sub_dict_name in result:
-                    result = result[sub_dict_name]
-                if key in result and result[key] == value and return_key in result:
-                    return result[return_key]
-            return None
-        else:
-            self.logger.error(
-                "Result needs to be a list or dictionary but it is of type -> '%s'!",
-                str(type(results)),
-            )
+        try:
+            return model.model_validate(response)
+        except ValidationError as validation_error:
+            self.logger.error("Cannot interpret M365 %s; error -> %s", label, str(validation_error))
             return None
 
     # end method definition
@@ -901,167 +901,70 @@ class M365:
 
     # end method definition
 
-    def get_users(
-        self,
-        max_number: int = 250,
-        next_page_url: str | None = None,
-        select: str | None = None,
-        filter_expression: str | None = None,
-        order_by: str | None = None,
-    ) -> dict | None:
-        """Get list of all (or filtered) users in M365 tenant.
-
-        Args:
-            max_number (int, optional):
-                The maximum result values (limit). Defaults to 250.
-            next_page_url (str, optional):
-                The MS Graph URL to retrieve the next page of M365 users (pagination).
-                This is used for the iterator get_users_iterator() below.
-            select (str, optional):
-                Fields to select from the result set (e.g., "userPrincipalName,displayName,mail").
-                If not specified, all fields are returned. Reduces payload size when set.
-            filter_expression (str, optional):
-                OData filter expression to filter the results (e.g., "accountEnabled eq true").
-                See https://learn.microsoft.com/en-us/graph/query-parameters#filter-parameter
-            order_by (str, optional):
-                Field(s) to order results by (e.g., "displayName asc" or "createdDateTime desc").
-
-        Returns:
-            dict | None:
-                Dictionary of M365 users.
-
-        """
-
-        request_url = next_page_url or self.config()["usersUrl"]
-        request_header = self.request_header()
-
-        self.logger.debug(
-            "Get list of all M365 users%s; calling -> %s",
-            " (paged)" if next_page_url else "",
-            request_url,
-        )
-
-        # Build query parameters
-        params = {}
-        if not next_page_url:
-            params["$top"] = str(max_number)
-        if select:
-            params["$select"] = select
-        if filter_expression:
-            params["$filter"] = filter_expression
-        if order_by:
-            params["$orderby"] = order_by
-
-        response = self.do_request(
-            url=request_url,
-            method="GET",
-            headers=request_header,
-            params=params or None,
-            timeout=REQUEST_TIMEOUT,
-            failure_message="Failed to get list of M365 users!",
-        )
-
-        return response
-
-    # end method definition
-
-    def get_users_iterator(
-        self,
-        max_number: int = 250,
-        select: str | None = None,
-        filter_expression: str | None = None,
-        order_by: str | None = None,
-    ) -> iter:
-        """Get an iterator object that can be used to traverse all M365 users.
-
-        Returning a generator avoids loading a large number of nodes into memory at once. Instead you
-        can iterate over the potential large list of users.
+    def iter_users(self, query: M365UserQueryModel | None = None) -> M365ODataIterator[M365UserResponseModel]:
+        """Iterate over the users of the tenant that match a query - read page by page.
 
         Example:
-            users = m365_object.get_users_iterator()
-            for user in users:
-                logger.info("Traversing M365 user -> '%s'...", user.get("displayName", "<undefined name>"))
+            >>> users = m365.iter_users(query=M365UserQueryModel(department="Sales", account_enabled=True))
+            >>> for user in users:
+            ...     print(user.display_name, user.mail)
 
         Args:
-            max_number (int, optional):
-                The maximum result values (limit) per request page. Defaults to 250.
-            select (str | None, optional):
-                Fields to select from the result set.
-            filter_expression (str | None, optional):
-                OData filter expression to filter the results.
-            order_by (str | None, optional):
-                Field(s) to order results by.
+            query (M365UserQueryModel | None, optional):
+                The criteria (all must match), properties, sort order and limit. Defaults to None (all users).
 
         Returns:
-            iter:
-                A generator yielding one M365 user per iteration.
-                If the REST API fails, returns no value.
+            M365ODataIterator[M365UserResponseModel]:
+                The users (see M365ODataIterator.failed for errors).
 
         """
 
-        next_page_url = None
-
-        while True:
-            response = self.get_users(
-                max_number=max_number,
-                next_page_url=next_page_url,
-                select=select,
-                filter_expression=filter_expression,
-                order_by=order_by,
-            )
-            if not response or "value" not in response:
-                # Don't return None! Plain return is what we need for iterators.
-                # Natural Termination: If the generator does not yield, it behaves
-                # like an empty iterable when used in a loop or converted to a list:
-                return
-
-            # Yield users one at a time:
-            yield from response["value"]
-
-            # See if we have an additional result page.
-            # If not terminate the iterator and return
-            # no value.
-            next_page_url = response.get("@odata.nextLink", None)
-            if not next_page_url:
-                # Don't return None! Plain return is what we need for iterators.
-                # Natural Termination: If the generator does not yield, it behaves
-                # like an empty iterable when used in a loop or converted to a list:
-                return
+        return self._iter_collection(
+            url=self.config()["usersUrl"],
+            model=M365UserResponseModel,
+            query=query or M365UserQueryModel(),
+            label="users",
+        )
 
     # end method definition
 
-    def get_user(self, user_email: str, user_id: str | None = None, show_error: bool = False) -> dict | None:
-        """Get a M365 User based on its email or ID.
+    def get_users(self, query: M365UserQueryModel | None = None) -> list[M365UserResponseModel] | None:
+        """Get the users of the tenant that match a query.
 
         Args:
-            user_email (str):
-                The M365 user email.
+            query (M365UserQueryModel | None, optional):
+                The criteria (all must match), properties, sort order and limit. Defaults to None (all users).
+
+        Returns:
+            list[M365UserResponseModel] | None:
+                The users, or None if the request fails.
+
+        """
+
+        users = self.iter_users(query=query)
+        result = list(users)
+
+        return None if users.failed else result
+
+    # end method definition
+
+    def get_user(
+        self, user_email: str | None, user_id: str | None = None, show_error: bool = False
+    ) -> M365UserResponseModel | None:
+        """Get a M365 user by its email (user principal name) or ID.
+
+        Args:
+            user_email (str | None):
+                The email (user principal name) of the user. An alias ("jdoe+demo@example.com") is removed.
             user_id (str | None, optional):
-                The ID of the M365 user (alternatively to user_email). Optional.
+                The ID of the user (alternatively to user_email). Defaults to None.
             show_error (bool, optional):
-                Whether or not an error should be displayed if the
-                user is not found. Defaults to False.
+                Whether an error should be logged if the user is not found. Defaults to False.
 
         Returns:
-            dict | None:
-                User information or None if the user couldn't be retrieved (e.g. because it doesn't exist
-                or if there is a permission problem).
-
-        Example:
-            {
-                '@odata.context': 'https://graph.microsoft.com/v1.0/$metadata#users/$entity',
-                'businessPhones': [],
-                'displayName': 'Bob Davis',
-                'givenName': 'Bob',
-                'id': '72c80809-094f-4e6e-98d4-25a736385d10',
-                'jobTitle': None,
-                'mail': 'bdavis@M365x12345678.onmicrosoft.com',
-                'mobilePhone': None,
-                'officeLocation': None,
-                'preferredLanguage': None,
-                'surname': 'Davis',
-                'userPrincipalName': 'bdavis@M365x12345678.onmicrosoft.com'
-            }
+            M365UserResponseModel | None:
+                The user, or None if it couldn't be retrieved (e.g. because it doesn't exist or because of a
+                permission problem).
 
         """
 
@@ -1080,236 +983,166 @@ class M365:
                 "Removing Alias from email address -> %s to determine M365 principal name...",
                 user_email,
             )
-            # Find the index of the '+' character
-            alias_index = user_email.find("+")
-
-            # Find the index of the '@' character
-            domain_index = user_email.find("@")
-
-            # Construct the email address without the alias
-            user_email = user_email[:alias_index] + user_email[domain_index:]
+            user_email = user_email[: user_email.find("+")] + user_email[user_email.find("@") :]
             self.logger.info(
                 "M365 user principal name -> '%s'.",
                 user_email,
             )
 
-        request_url = self.config()["usersUrl"] + "/" + str(user_email or user_id)
-        request_header = self.request_header()
+        user = str(user_email or user_id)
 
-        self.logger.debug(
-            "Get M365 user -> '%s'; calling -> %s",
-            str(user_email or user_id),
-            request_url,
-        )
-
-        return self.do_request(
-            url=request_url,
-            method="GET",
-            headers=request_header,
-            timeout=REQUEST_TIMEOUT,
-            failure_message="Failed to get M365 user -> '{}'".format(user_email or user_id),
+        return self._get_entity(
+            url=self.config()["usersUrl"] + "/" + quote(user, safe="@"),
+            model=M365UserResponseModel,
+            label="user -> '{}'".format(user),
             show_error=show_error,
         )
 
     # end method definition
 
-    def add_user(
-        self,
-        email: str,
-        password: str,
-        first_name: str,
-        last_name: str,
-        location: str = "US",
-        department: str = "",
-        company_name: str = "Innovate",
-    ) -> dict | None:
+    def add_user(self, user: M365UserModel | dict) -> M365UserResponseModel | None:
         """Add a M365 user.
 
         Args:
-            email (str):
-                The email address of the user. This is also the unique identifier.
-            password (str):
-                The password of the user.
-            first_name (str):
-                The first name of the user.
-            last_name (str):
-                The last name of the user.
-            location (str, optional):
-                The country ISO 3166-1 alpha-2 code (e.g. US, CA, FR, DE, CN, ...). Defaults to "US".
-            department (str, optional):
-                The department of the user. Defaults to "".
-            company_name (str, optional):
-                The name of the company the user works for. Defaults to "Innovate".
+            user (M365UserModel | dict):
+                The data of the user - email (also the unique identifier), password, first_name, last_name,
+                location (ISO country code, default "US"), department, company_name (default "Innovate"), ...
 
         Returns:
-            dict | None:
-                User information or None if the user couldn't be created (e.g. because it exists already
-                or if a permission problem occurs).
+            M365UserResponseModel | None:
+                The new user, or None if the data is invalid or the user couldn't be created (e.g. because it
+                exists already or because of a permission problem).
 
         """
 
-        user_post_body = {
-            "accountEnabled": True,
-            "displayName": first_name + " " + last_name,
-            "givenName": first_name,
-            "surname": last_name,
-            "mailNickname": email.split("@", maxsplit=1)[0],
-            "userPrincipalName": email,
-            "passwordProfile": {
-                "forceChangePasswordNextSignIn": False,
-                "password": password,
-            },
-            "usageLocation": location,
-        }
-        if department:
-            user_post_body["department"] = department
-        if company_name:
-            user_post_body["companyName"] = company_name
+        try:
+            user = M365UserModel.model_validate(user)
+        except ValidationError as validation_error:
+            self.logger.error("Invalid data of M365 user; error -> %s", str(validation_error))
+            return None
 
-        request_url = self.config()["usersUrl"]
-        request_header = self.request_header()
-
-        self.logger.debug("Adding M365 user -> %s; calling -> %s", email, request_url)
-
-        return self.do_request(
-            url=request_url,
+        return self._get_entity(
+            url=self.config()["usersUrl"],
+            model=M365UserResponseModel,
+            label="user -> '{}'".format(user.email),
             method="POST",
-            headers=request_header,
-            json_data=user_post_body,
-            timeout=REQUEST_TIMEOUT,
-            failure_message="Failed to add M365 user -> '{}'".format(email),
+            json_data=user.to_graph(),
         )
 
     # end method definition
 
-    def update_user(self, user_id: str, updated_settings: dict) -> dict | None:
-        """Update selected properties of an M365 user.
+    def update_user(self, user_id: str, changes: dict) -> bool:
+        """Update individual properties of an M365 user.
 
-        Documentation on user properties is here: https://learn.microsoft.com/en-us/graph/api/user-update
+        The changes are validated with the field definitions of M365UserModel (types, patterns). Documentation on
+        user properties is here: https://learn.microsoft.com/en-us/graph/api/user-update
 
         Args:
             user_id (str):
-                The ID of the user (can also be email). This is also the unique identifier.
-            updated_settings (dict):
-                The new data to update the user with.
+                The ID of the user (can also be the email / user principal name).
+            changes (dict):
+                The properties to change - snake case attribute names of M365UserModel or Graph names, e.g.
+                {"department": "Sales", "jobTitle": "Manager"} or {"password": "...", "force_change_password": False}
+                (both become the passwordProfile). Properties that are not modelled use their Graph name, e.g.
+                {"mobilePhone": "+49 123"}.
 
         Returns:
-            dict | None:
-                Response of the M365 Graph API  or None if the call fails.
+            bool:
+                True if the user has been updated (or there is nothing to change), False if the changes are invalid
+                or the request fails.
 
         """
 
-        request_url = self.config()["usersUrl"] + "/" + user_id
-        request_header = self.request_header()
+        try:
+            body = M365UserModel.to_graph_update(changes)
+        except ValueError as value_error:
+            self.logger.error("Invalid changes for M365 user -> '%s'; error -> %s", user_id, value_error)
+            return False
+        if not body:
+            self.logger.warning("No changes given for M365 user -> '%s' - nothing to update.", user_id)
+            return True
 
+        request_url = self.config()["usersUrl"] + "/" + quote(user_id, safe="@")
+
+        # The changes can contain a password - only the property names are logged:
         self.logger.debug(
-            "Updating M365 user with ID -> %s with -> %s; calling -> %s",
+            "Updating M365 user with ID -> %s (properties -> %s); calling -> %s",
             user_id,
-            str(updated_settings),
+            ", ".join(body),
             request_url,
         )
 
-        return self.do_request(
+        response = self.do_request(
             url=request_url,
             method="PATCH",
-            headers=request_header,
-            json_data=updated_settings,
+            headers=self.request_header(),
+            json_data=body,
             timeout=REQUEST_TIMEOUT,
-            failure_message="Failed to update M365 user -> '{}' with -> {}".format(
-                user_id,
-                updated_settings,
-            ),
+            failure_message="Failed to update M365 user -> '{}' (properties -> {})".format(user_id, ", ".join(body)),
+            parse_request_response=False,
         )
+
+        return response is not None
 
     # end method definition
 
-    def get_user_licenses(self, user_id: str) -> dict | None:
-        """Get the assigned license SKUs of a user.
+    def get_user_licenses(self, user_id: str) -> list[M365LicenseDetailResponseModel] | None:
+        """Get the licenses (SKUs) assigned to a user.
 
         Args:
             user_id (str):
-                The M365 GUID of the user (can also be the M365 email of the user).
+                The ID of the user (can also be the email / user principal name).
 
         Returns:
-            dict:
-                A list of user licenses or None if request fails.
-
-        Example:
-            {
-                '@odata.context': "https://graph.microsoft.com/v1.0/$metadata#users('a5875311-f0a5-486d-a746-bd7372b91115')/licenseDetails",
-                'value': [
-                    {
-                        'id': '8DRPYHK6IUOra-Nq6L0A7GAn38eBLPdOtXhbU5K1cd8',
-                        'skuId': 'c7df2760-2c81-4ef7-b578-5b5392b571df',
-                        'skuPartNumber': 'ENTERPRISEPREMIUM',
-                        'servicePlans': [{...}, {...}, {...}, {...}, {...}, {...}, {...}, {...}, {...}, ...]
-                    }
-                ]
-            }
+            list[M365LicenseDetailResponseModel] | None:
+                The licenses (with sku_id, sku_part_number and service_plans), or None if the request fails.
 
         """
 
-        request_url = self.config()["usersUrl"] + "/" + user_id + "/licenseDetails"
-        request_header = self.request_header()
-
-        return self.do_request(
-            url=request_url,
-            method="GET",
-            headers=request_header,
-            timeout=REQUEST_TIMEOUT,
-            failure_message="Failed to get M365 licenses of M365 user -> {}".format(user_id),
+        licenses = self._iter_collection(
+            url=self.config()["usersUrl"] + "/" + quote(user_id, safe="@") + "/licenseDetails",
+            model=M365LicenseDetailResponseModel,
+            query=M365QueryModel(),
+            label="licenses of user -> '{}'".format(user_id),
         )
+        result = list(licenses)
+
+        return None if licenses.failed else result
 
     # end method definition
 
-    def assign_license_to_user(self, user_id: str, sku_id: str) -> dict | None:
+    def assign_license_to_user(self, user_id: str, sku_id: str) -> M365UserResponseModel | None:
         """Add an M365 license to a user (e.g. to use Office 365).
 
         Args:
             user_id (str):
-                The M365 GUID of the user (can also be the M365 email of the user)
+                The ID of the user (can also be the email / user principal name).
             sku_id (str):
-                M365 GUID of the SKU.
-                (e.g. c7df2760-2c81-4ef7-b578-5b5392b571df for E5 and
-                6fd2c87f-b296-42f0-b197-1e91e994b900 for E3)
+                The ID (GUID) of the SKU, e.g. c7df2760-2c81-4ef7-b578-5b5392b571df for E5 and
+                6fd2c87f-b296-42f0-b197-1e91e994b900 for E3.
 
         Returns:
-            dict:
-                The API response or None if request fails.
+            M365UserResponseModel | None:
+                The user, or None if the license couldn't be assigned.
 
         """
 
-        request_url = self.config()["usersUrl"] + "/" + user_id + "/assignLicense"
-        request_header = self.request_header()
-
-        # Construct the request body for assigning the E5 license
         license_post_body = {
             "addLicenses": [
                 {
                     "disabledPlans": [],
-                    "skuId": sku_id,  # "c42b9cae-ea4f-4a69-9ca5-c53bd8779c42"
+                    "skuId": sku_id,
                 },
             ],
             "removeLicenses": [],
         }
 
-        self.logger.debug(
-            "Assign M365 license -> %s to M365 user -> %s; calling -> %s",
-            sku_id,
-            user_id,
-            request_url,
-        )
-
-        return self.do_request(
-            url=request_url,
+        return self._get_entity(
+            url=self.config()["usersUrl"] + "/" + quote(user_id, safe="@") + "/assignLicense",
+            model=M365UserResponseModel,
+            label="license -> {} of user -> {}".format(sku_id, user_id),
             method="POST",
-            headers=request_header,
             json_data=license_post_body,
-            timeout=REQUEST_TIMEOUT,
-            failure_message="Failed to assign M365 license -> {} to M365 user -> {}".format(
-                sku_id,
-                user_id,
-            ),
         )
 
     # end method definition
@@ -1430,18 +1263,18 @@ class M365:
 
     # end method definition
 
-    def update_user_photo(self, user_id: str, photo_path: str) -> dict | None:
+    def update_user_photo(self, user_id: str, photo_path: str) -> bool:
         """Update the M365 user photo.
 
         Args:
             user_id (str):
-                The M365 GUID of the user (can also be the M365 email of the user).
+                The ID of the user (can also be the email / user principal name).
             photo_path (str):
                 The file system path with the location of the photo file.
 
         Returns:
-            dict | None:
-                Response of Graph REST API or None if the user photo couldn't be updated.
+            bool:
+                True if the photo has been updated, False otherwise.
 
         """
 
@@ -1452,7 +1285,7 @@ class M365:
         # Check if the photo file exists
         if not os.path.isfile(photo_path):
             self.logger.error("Photo file -> %s not found!", photo_path)
-            return None
+            return False
 
         try:
             # Read the photo file as binary data
@@ -1464,9 +1297,7 @@ class M365:
                 "Error reading photo file -> %s!",
                 photo_path,
             )
-            return None
-
-        data = photo_data
+            return False
 
         self.logger.debug(
             "Update M365 user with ID -> %s with photo -> %s; calling -> %s",
@@ -1475,490 +1306,281 @@ class M365:
             request_url,
         )
 
-        return self.do_request(
+        response = self.do_request(
             url=request_url,
             method="PUT",
             headers=request_header,
-            data=data,
+            data=photo_data,
             timeout=REQUEST_TIMEOUT,
             failure_message="Failed to update M365 user with ID -> {} with photo -> '{}'".format(
                 user_id,
                 photo_path,
             ),
+            parse_request_response=False,
         )
+
+        return response is not None
 
     # end method definition
 
-    def get_user_drive(self, user_id: str, me: bool = False, show_error: bool = True) -> dict | None:
+    def get_user_drive(self, user_id: str, me: bool = False, show_error: bool = True) -> M365DriveResponseModel | None:
         """Get the mysite (OneDrive) of the user.
 
-        It may be required to do this before certain other operations
-        are possible. These operations may require that the mydrive
-        is initialized for that user. If you get errors like
-        "User's mysite not found." this may be the case.
+        It may be required to do this before certain other operations are possible. These operations may require
+        that the mydrive is initialized for that user. If you get errors like "User's mysite not found." this may
+        be the case.
 
         Args:
             user_id (str):
-                The M365 GUID of the user (can also be the M365 email of the user).
+                The ID of the user (can also be the email / user principal name).
             me (bool, optional):
                 Should be True if the user itself is accessing the drive. Defaults to False.
             show_error (bool, optional):
-                Log a failed request as an error. Set this to False while polling for a
-                mySite that is still being provisioned - a 404 is expected there and
-                should not be reported as an error. Defaults to True.
+                Log a failed request as an error. Set this to False while polling for a mySite that is still
+                being provisioned - a 404 is expected there and should not be reported as an error.
+                Defaults to True.
 
         Returns:
-            dict | None:
-                The drive information of the user or None if request fails.
-
-        Example:
-        {
-            '@odata.context': 'https://graph.microsoft.com/v1.0/$metadata#drives/$entity',
-            'createdDateTime': '2025-04-10T23:43:26Z',
-            'description': '',
-            'id': 'b!VsxYN1IbrEqbiwMiba_M7FCkNAhL5LRFnQEZpEYbxDAxvvcvUMAhSqfgWW_4eAUP',
-            'lastModifiedDateTime': '2025-04-12T15:50:20Z',
-            'name': 'OneDrive',
-            'webUrl': 'https://ideateqa-my.sharepoint.com/personal/jbenham_qa_idea-te_eimdemo_com/Documents',
-            'driveType': 'business',
-            'createdBy': {
-                'user': {
-                    'displayName': 'System Account'
-                }
-            },
-            'lastModifiedBy': {
-                'user': {
-                    'email': 'jbenham@qa.idea-te.eimdemo.com',
-                    'id': '470060cc-4d9f-439e-8a6e-8d567c5bda80',
-                    'displayName': 'Jeff Benham'
-                }
-            },
-            'owner': {
-                'user': {...}
-            },
-            'quota': {
-                'deleted': 0,
-                'remaining': 1099511518137,
-                'state': 'normal',
-                'total': 1099511627776,
-                'used': 109639
-            }
-        }
+            M365DriveResponseModel | None:
+                The drive of the user, or None if the request fails.
 
         """
 
         request_url = self.config()["meUrl"] if me else self.config()["usersUrl"] + "/" + user_id
-        request_url += "/drive"
-        request_header = self.request_header_user() if me else self.request_header()
 
-        return self.do_request(
-            url=request_url,
-            method="GET",
-            headers=request_header,
-            timeout=REQUEST_TIMEOUT,
+        return self._get_entity(
+            url=request_url + "/drive",
+            model=M365DriveResponseModel,
+            label="mySite (drive) of user -> {}".format(user_id),
+            headers=self.request_header_user() if me else self.request_header(),
             show_error=show_error,
-            failure_message="Failed to get mySite (drive) of M365 user -> {}".format(user_id),
         )
 
     # end method definition
 
-    def get_groups(
-        self,
-        max_number: int = 250,
-        next_page_url: str | None = None,
-        select: str | None = None,
-        filter_expression: str | None = None,
-        order_by: str | None = None,
-    ) -> dict | None:
-        """Get list of all groups in M365 tenant.
+    def iter_groups(self, query: M365GroupQueryModel | None = None) -> M365ODataIterator[M365GroupResponseModel]:
+        """Iterate over the groups of the tenant that match a query - read page by page.
+
+        Example:
+            >>> groups = m365.iter_groups(query=M365GroupQueryModel(unified=True, display_name_starts_with="Sales"))
+            >>> for group in groups:
+            ...     print(group.display_name, group.id)
 
         Args:
-            max_number (int, optional):
-                The maximum result values (limit). Defaults to 250.
-            next_page_url (str, optional):
-                The MS Graph URL to retrieve the next page of M365 groups (pagination).
-                This is used for the iterator get_groups_iterator() below.
-            select (str, optional):
-                Fields to select from the result set (e.g., "id,displayName,mail,visibility").
-                If not specified, all fields are returned. Reduces payload size when set.
-            filter_expression (str, optional):
-                OData filter expression to filter the results (e.g., "groupTypes/any(c:c eq 'Unified')").
-                See https://learn.microsoft.com/en-us/graph/query-parameters#filter-parameter
-            order_by (str, optional):
-                Field(s) to order results by (e.g., "displayName asc" or "createdDateTime desc").
+            query (M365GroupQueryModel | None, optional):
+                The criteria (all must match), properties, sort order and limit. Defaults to None (all groups).
 
         Returns:
-            dict | None:
-                A dictionary of all groups or None in case of an error.
+            M365ODataIterator[M365GroupResponseModel]:
+                The groups (see M365ODataIterator.failed for errors).
 
         """
 
-        request_url = next_page_url or self.config()["groupsUrl"]
-        request_header = self.request_header()
-
-        self.logger.debug(
-            "Get list of all M365 groups%s; calling -> %s",
-            " (paged)" if next_page_url else "",
-            request_url,
+        return self._iter_collection(
+            url=self.config()["groupsUrl"],
+            model=M365GroupResponseModel,
+            query=query or M365GroupQueryModel(),
+            label="groups",
         )
 
-        # Build query parameters
-        params = {}
-        if not next_page_url:
-            params["$top"] = str(max_number)
-        if select:
-            params["$select"] = select
-        if filter_expression:
-            params["$filter"] = filter_expression
-        if order_by:
-            params["$orderby"] = order_by
+    # end method definition
+
+    def get_groups(self, query: M365GroupQueryModel | None = None) -> list[M365GroupResponseModel] | None:
+        """Get the groups of the tenant that match a query.
+
+        Args:
+            query (M365GroupQueryModel | None, optional):
+                The criteria (all must match), properties, sort order and limit. Defaults to None (all groups).
+
+        Returns:
+            list[M365GroupResponseModel] | None:
+                The groups, or None if the request fails.
+
+        """
+
+        groups = self.iter_groups(query=query)
+        result = list(groups)
+
+        return None if groups.failed else result
+
+    # end method definition
+
+    def get_group(self, group_name: str, show_error: bool = False) -> M365GroupResponseModel | None:
+        """Get a M365 group by its name.
+
+        Graph compares names case-insensitively - if there are several groups, the one with exactly this name
+        is returned (otherwise the first one).
+
+        Args:
+            group_name (str):
+                The name (display name) of the group.
+            show_error (bool, optional):
+                Whether an error should be logged if the request fails. Defaults to False.
+
+        Returns:
+            M365GroupResponseModel | None:
+                The group, or None if there is no group with this name or the request fails.
+
+        """
+
+        groups = self._iter_collection(
+            url=self.config()["groupsUrl"],
+            model=M365GroupResponseModel,
+            query=M365GroupQueryModel(display_name=group_name),
+            label="group -> '{}'".format(group_name),
+            show_error=show_error,
+        )
+        result = list(groups)
+        if not result:
+            self.logger.debug("M365 group -> '%s' not found.", group_name)
+            return None
+
+        return next((group for group in result if group.display_name == group_name), result[0])
+
+    # end method definition
+
+    def add_group(self, group: M365GroupModel | dict) -> M365GroupResponseModel | None:
+        """Add a M365 (unified) group.
+
+        Args:
+            group (M365GroupModel | dict):
+                The data of the group - name, description, security_enabled (default False), mail_enabled
+                (default True), visibility (default "Public"), mail_nickname (default: the name without spaces),
+                owners / members (IDs) and resource_behavior_options.
+
+        Returns:
+            M365GroupResponseModel | None:
+                The new group, or None if the data is invalid or the group couldn't be created.
+
+        Example:
+            >>> group = m365.add_group(group={"name": "Sales", "resource_behavior_options": ["WelcomeEmailDisabled"]})
+
+        """
+
+        try:
+            group = M365GroupModel.model_validate(group)
+        except ValidationError as validation_error:
+            self.logger.error("Invalid data of M365 group; error -> %s", str(validation_error))
+            return None
+
+        return self._get_entity(
+            url=self.config()["groupsUrl"],
+            model=M365GroupResponseModel,
+            label="group -> '{}'".format(group.name),
+            method="POST",
+            json_data=group.to_graph(directory_objects_url=self.config()["directoryObjects"]),
+        )
+
+    # end method definition
+
+    def update_group(self, group_id: str, changes: dict) -> bool:
+        """Update individual properties of an M365 group.
+
+        The changes are validated with the field definitions of M365GroupModel. Owners and members are changed
+        with add_group_owner() / add_group_member(). Documentation on group properties is here:
+        https://learn.microsoft.com/en-us/graph/api/group-update
+
+        Args:
+            group_id (str):
+                The ID of the group.
+            changes (dict):
+                The properties to change - snake case attribute names of M365GroupModel or Graph names, e.g.
+                {"description": "Sales team", "visibility": "Private"} or {"displayName": "Sales EMEA"}.
+
+        Returns:
+            bool:
+                True if the group has been updated (or there is nothing to change), False if the changes are
+                invalid or the request fails.
+
+        """
+
+        try:
+            body = M365GroupModel.to_graph_update(changes)
+        except ValueError as value_error:
+            self.logger.error("Invalid changes for M365 group -> '%s'; error -> %s", group_id, value_error)
+            return False
+        if not body:
+            self.logger.warning("No changes given for M365 group -> '%s' - nothing to update.", group_id)
+            return True
+
+        request_url = self.config()["groupsUrl"] + "/" + group_id
+
+        self.logger.debug("Updating M365 group with ID -> %s with -> %s; calling -> %s", group_id, body, request_url)
 
         response = self.do_request(
             url=request_url,
-            method="GET",
-            headers=request_header,
-            params=params or None,
+            method="PATCH",
+            headers=self.request_header(),
+            json_data=body,
             timeout=REQUEST_TIMEOUT,
-            failure_message="Failed to get list of M365 groups",
+            failure_message="Failed to update M365 group -> '{}' with -> {}".format(group_id, body),
+            parse_request_response=False,
         )
 
-        return response
+        return response is not None
 
     # end method definition
 
-    def get_groups_iterator(
-        self,
-        max_number: int = 250,
-        select: str | None = None,
-        filter_expression: str | None = None,
-        order_by: str | None = None,
-    ) -> iter:
-        """Get an iterator object that can be used to traverse all M365 groups.
-
-        Returning a generator avoids loading a large number of nodes into memory at once. Instead you
-        can iterate over the potential large list of groups.
-
-        Example:
-            groups = m365_object.get_groups_iterator()
-            for group in groups:
-                logger.info("Traversing M365 group -> '%s'...", group.get("displayName", "<undefined name>"))
-
-        Args:
-            max_number (int, optional):
-                The maximum result values (limit) per request page. Defaults to 250.
-            select (str | None, optional):
-                Fields to select from the result set.
-            filter_expression (str | None, optional):
-                OData filter expression to filter the results.
-            order_by (str | None, optional):
-                Field(s) to order results by.
-
-        Returns:
-            iter:
-                A generator yielding one M365 group per iteration.
-                If the REST API fails, returns no value.
-
-        """
-
-        next_page_url = None
-
-        while True:
-            response = self.get_groups(
-                max_number=max_number,
-                next_page_url=next_page_url,
-                select=select,
-                filter_expression=filter_expression,
-                order_by=order_by,
-            )
-            if not response or "value" not in response:
-                # Don't return None! Plain return is what we need for iterators.
-                # Natural Termination: If the generator does not yield, it behaves
-                # like an empty iterable when used in a loop or converted to a list:
-                return
-
-            # Yield groups one at a time:
-            yield from response["value"]
-
-            # See if we have an additional result page.
-            # If not terminate the iterator and return
-            # no value.
-            next_page_url = response.get("@odata.nextLink", None)
-            if not next_page_url:
-                # Don't return None! Plain return is what we need for iterators.
-                # Natural Termination: If the generator does not yield, it behaves
-                # like an empty iterable when used in a loop or converted to a list:
-                return
-
-    # end method definition
-
-    def get_group(self, group_name: str, show_error: bool = False) -> dict | None:
-        """Get a M365 Group based on its name.
-
-        Args:
-            group_name (str):
-                The M365 Group name.
-            show_error (bool, optional):
-                Should an error be logged if group is not found. Defaults to False.
-
-        Returns:
-            dict | None:
-                Group information or None if the group doesn't exist.
-
-        Example:
-            {
-                '@odata.context': 'https://graph.microsoft.com/v1.0/$metadata#groups',
-                'value': [
-                    {
-                        'id': 'b65f7dba-3ed1-49df-91bf-2bf99affcc8d',
-                        'deletedDateTime': None,
-                        'classification': None,
-                        'createdDateTime': '2023-04-01T13:46:26Z',
-                        'creationOptions': [],
-                        'description': 'Engineering & Construction',
-                        'displayName': 'Engineering & Construction',
-                        'expirationDateTime': None,
-                        'groupTypes': ['Unified'],
-                        'isAssignableToRole': None,
-                        'mail': 'Engineering&Construction@M365x12345678.onmicrosoft.com',
-                        'mailEnabled': True,
-                        'mailNickname': 'Engineering&Construction',
-                        'membershipRule': None,
-                        'membershipRuleProcessingState': None,
-                        'onPremisesDomainName': None,
-                        'onPremisesLastSyncDateTime': None,
-                        'onPremisesNetBiosName': None,
-                        'onPremisesSamAccountName': None,
-                        'onPremisesSecurityIdentifier': None,
-                        'onPremisesSyncEnabled': None,
-                        'preferredDataLocation': None,
-                        'preferredLanguage': None,
-                        'proxyAddresses': ['SPO:SPO_d9deb3e7-c72f-4e8d-80fb-5d9411ca1458@SPO_604f34f0-ba72-4321-ab6b-e36ae8bd00ec', ...],
-                        'renewedDateTime': '2023-04-01T13:46:26Z',
-                        'resourceBehaviorOptions': [],
-                        'resourceProvisioningOptions': [],
-                        'securityEnabled': False,
-                        'securityIdentifier': 'S-1-12-1-3059711418-1239367377-4180393873-2379022234',
-                        'theme': None,
-                        'visibility': 'Public',
-                        'onPremisesProvisioningErrors': []
-                    },
-                    {
-                        'id': '61359860-302e-4016-b5cc-abff2293dff1',
-                        ...
-                    }
-                ]
-            }
-
-        """
-
-        query = {"$filter": "displayName eq '" + group_name + "'"}
-        encoded_query = urllib.parse.urlencode(query, doseq=True)
-
-        request_url = self.config()["groupsUrl"] + "?" + encoded_query
-        request_header = self.request_header()
-
-        self.logger.debug(
-            "Get M365 group -> '%s'; calling -> %s",
-            group_name,
-            request_url,
-        )
-
-        return self.do_request(
-            url=request_url,
-            method="GET",
-            headers=request_header,
-            timeout=REQUEST_TIMEOUT,
-            failure_message="Failed to get M365 group -> '{}'".format(group_name),
-            show_error=show_error,
-        )
-
-    # end method definition
-
-    def add_group(
-        self,
-        name: str,
-        security_enabled: bool = False,
-        mail_enabled: bool = True,
-        description: str = "",
-        visibility: str = "Public",
-        mail_nickname: str = "",
-        owners: list | None = None,
-        members: list | None = None,
-        resource_behavior_options: list | None = None,
-    ) -> dict | None:
-        """Add a M365 Group.
-
-        Args:
-            name (str):
-                The name of the group.
-            security_enabled (bool, optional):
-                Whether or not this group is used for permission management. Defaults to False.
-            mail_enabled (bool, optional):
-                Whether or not this group is email enabled. Defaults to True.
-            description (str, optional):
-                A description for the group. Defaults to "".
-            visibility (str, optional):
-                Group visibility. One of "Public" (default), "Private", or
-                "HiddenMembership". Only applies to Unified (Microsoft 365) groups.
-            mail_nickname (str, optional):
-                The mail alias for the group. When omitted, the display name with
-                spaces removed is used. Useful for names containing special characters.
-            owners (list | None, optional):
-                List of M365 user-object IDs to seed as group owners at creation time.
-                Supplying owners here is more efficient than calling add_group_owner()
-                afterwards because it avoids a separate API round-trip.
-            members (list | None, optional):
-                List of M365 user/group-object IDs to seed as members at creation time.
-            resource_behavior_options (list | None, optional):
-                Optional list of behavioural flags, e.g.:
-                "WelcomeEmailDisabled", "HideGroupInOutlook", "SubscribeMembersToCalendarEventsDisabled".
-
-        Returns:
-            dict | None:
-                Group information or None if the group couldn't be created (e.g. because it exists already).
-
-        Example:
-            {
-                '@odata.context': 'https://graph.microsoft.com/v1.0/$metadata#groups/$entity',
-                'id': '28906460-a69c-439e-84ca-c70becf37655',
-                'deletedDateTime': None,
-                'classification': None,
-                'createdDateTime': '2023-04-01T11:40:13Z',
-                'creationOptions': [],
-                'description': None,
-                'displayName': 'Test',
-                'expirationDateTime': None,
-                'groupTypes': ['Unified'],
-                'isAssignableToRole': None,
-                'mail': 'xyz@M365x12345678.onmicrosoft.com',
-                'mailEnabled': True,
-                'mailNickname': 'Test',
-                'membershipRule': None,
-                'membershipRuleProcessingState': None,
-                'onPremisesDomainName': None,
-                'onPremisesLastSyncDateTime': None,
-                'onPremisesNetBiosName': None,
-                'onPremisesSamAccountName': None,
-                'onPremisesSecurityIdentifier': None,
-                'onPremisesSyncEnabled': None,
-                'onPremisesProvisioningErrors': [],
-                'preferredDataLocation': None,
-                'preferredLanguage': None,
-                'proxyAddresses': ['SMTP:xyz@M365x12345678.onmicrosoft.com'],
-                'renewedDateTime': '2023-04-01T11:40:13Z',
-                'resourceBehaviorOptions': [],
-                'resourceProvisioningOptions': [],
-                'securityEnabled': True,
-                'securityIdentifier': 'S-1-12-1-680551520-1134470812-197772884-1433859052',
-                'theme': None,
-                'visibility': 'Public'
-            }
-
-        """
-
-        group_post_body: dict = {
-            "displayName": name,
-            "mailEnabled": mail_enabled,
-            "mailNickname": mail_nickname or name.replace(" ", ""),
-            "securityEnabled": security_enabled,
-            "groupTypes": ["Unified"],
-            "visibility": visibility,
-        }
-        if description:
-            group_post_body["description"] = description
-        if owners:
-            group_post_body["owners@odata.bind"] = [
-                self.config()["directoryObjects"] + "/" + owner_id for owner_id in owners
-            ]
-        if members:
-            group_post_body["members@odata.bind"] = [
-                self.config()["directoryObjects"] + "/" + member_id for member_id in members
-            ]
-        if resource_behavior_options:
-            group_post_body["resourceBehaviorOptions"] = resource_behavior_options
-
-        request_url = self.config()["groupsUrl"]
-        request_header = self.request_header()
-
-        self.logger.debug("Adding M365 group -> '%s'; calling -> %s", name, request_url)
-        self.logger.debug("M365 group attributes -> %s", str(group_post_body))
-
-        return self.do_request(
-            url=request_url,
-            method="POST",
-            headers=request_header,
-            json_data=group_post_body,
-            timeout=REQUEST_TIMEOUT,
-            failure_message="Failed to add M365 group -> '{}'".format(name),
-        )
-
-    # end method definition
-
-    def get_group_members(self, group_name: str) -> dict | None:
-        """Get members (users and groups) of the specified group.
+    def get_group_members(
+        self, group_name: str, query: M365GroupMemberQueryModel | None = None
+    ) -> list[M365DirectoryObjectResponseModel] | None:
+        """Get the members (users and groups) of a group.
 
         Args:
             group_name (str):
                 The name of the group.
+            query (M365GroupMemberQueryModel | None, optional):
+                Criteria for the members (e.g. member_type="user"), properties, sort order and limit.
+                Defaults to None (all members with ID, name, email and user principal name).
 
         Returns:
-            dict | None:
-                Response of Graph REST API or None if the REST call fails.
+            list[M365DirectoryObjectResponseModel] | None:
+                The members (object_type tells users and groups apart), or None if the group doesn't exist or
+                the request fails.
 
         """
 
-        response = self.get_group(group_name=group_name)
-        group_id = self.get_result_value(response=response, key="id", index=0)
-        if not group_id:
+        group = self.get_group(group_name=group_name)
+        if not group:
             self.logger.error(
                 "M365 Group -> '%s' does not exist! Cannot retrieve group members.",
                 group_name,
             )
             return None
 
-        query = {"$select": "id,displayName,mail,userPrincipalName"}
-        encoded_query = urllib.parse.urlencode(query, doseq=True)
+        query = query or M365GroupMemberQueryModel()
+        url = self.config()["groupsUrl"] + "/" + str(group.id) + "/members"
+        if query.member_type:
+            url += "/microsoft.graph." + query.member_type
 
-        request_url = self.config()["groupsUrl"] + "/" + group_id + "/members?" + encoded_query
-        request_header = self.request_header()
-
-        self.logger.debug(
-            "Get members of M365 group -> %s (%s); calling -> %s",
-            group_name,
-            group_id,
-            request_url,
+        members = self._iter_collection(
+            url=url,
+            model=M365DirectoryObjectResponseModel,
+            query=query,
+            label="members of group -> '{}' ({})".format(group_name, group.id),
         )
+        result = list(members)
 
-        return self.do_request(
-            url=request_url,
-            method="GET",
-            headers=request_header,
-            timeout=REQUEST_TIMEOUT,
-            failure_message="Failed to get members of M365 group -> '{}' ({})".format(
-                group_name,
-                group_id,
-            ),
-        )
+        return None if members.failed else result
 
     # end method definition
 
-    def add_group_member(self, group_id: str, member_id: str) -> dict | None:
+    def add_group_member(self, group_id: str, member_id: str) -> bool:
         """Add a member (user or group) to a (parent) group.
 
         Args:
             group_id (str):
-                The M365 GUID of the group.
+                The ID of the group.
             member_id (str):
-                The M365 GUID of the new member.
+                The ID of the user or group to add.
 
         Returns:
-            dict | None:
-                Response of the MS Graph API call or None if the call fails.
+            bool:
+                True if the member has been added, False otherwise.
 
         """
 
         request_url = self.config()["groupsUrl"] + "/" + group_id + "/members/$ref"
-        request_header = self.request_header()
 
         group_member_post_body = {
             "@odata.id": self.config()["directoryObjects"] + "/" + member_id,
@@ -1971,17 +1593,20 @@ class M365:
             request_url,
         )
 
-        return self.do_request(
+        response = self.do_request(
             url=request_url,
             method="POST",
-            headers=request_header,
+            headers=self.request_header(),
             json_data=group_member_post_body,
             timeout=REQUEST_TIMEOUT,
             failure_message="Failed to add member -> {} to M365 group -> {}".format(
                 member_id,
                 group_id,
             ),
+            parse_request_response=False,
         )
+
+        return response is not None
 
     # end method definition
 
@@ -2030,73 +1655,67 @@ class M365:
 
     # end method definition
 
-    def get_group_owners(self, group_name: str) -> dict | None:
-        """Get owners (users) of the specified group.
+    def get_group_owners(
+        self, group_name: str, query: M365GroupMemberQueryModel | None = None
+    ) -> list[M365DirectoryObjectResponseModel] | None:
+        """Get the owners (users) of a group.
 
         Args:
             group_name (str):
                 The name of the group.
+            query (M365GroupMemberQueryModel | None, optional):
+                Criteria for the owners, properties, sort order and limit. Defaults to None (all owners with ID,
+                name, email and user principal name).
 
         Returns:
-            dict | None:
-                Response of Graph REST API or None if the REST call fails.
+            list[M365DirectoryObjectResponseModel] | None:
+                The owners, or None if the group doesn't exist or the request fails.
 
         """
 
-        response = self.get_group(group_name=group_name)
-        group_id = self.get_result_value(response=response, key="id", index=0)
-        if not group_id:
+        group = self.get_group(group_name=group_name)
+        if not group:
             self.logger.error(
-                "M365 Group -> %s does not exist! Cannot retrieve group owners.",
+                "M365 Group -> '%s' does not exist! Cannot retrieve group owners.",
                 group_name,
             )
             return None
 
-        query = {"$select": "id,displayName,mail,userPrincipalName"}
-        encoded_query = urllib.parse.urlencode(query, doseq=True)
+        query = query or M365GroupMemberQueryModel()
+        url = self.config()["groupsUrl"] + "/" + str(group.id) + "/owners"
+        if query.member_type:
+            url += "/microsoft.graph." + query.member_type
 
-        request_url = self.config()["groupsUrl"] + "/" + group_id + "/owners?" + encoded_query
-        request_header = self.request_header()
-
-        self.logger.debug(
-            "Get owners of M365 group -> %s (%s); calling -> %s",
-            group_name,
-            group_id,
-            request_url,
+        owners = self._iter_collection(
+            url=url,
+            model=M365DirectoryObjectResponseModel,
+            query=query,
+            label="owners of group -> '{}' ({})".format(group_name, group.id),
         )
+        result = list(owners)
 
-        return self.do_request(
-            url=request_url,
-            method="GET",
-            headers=request_header,
-            timeout=REQUEST_TIMEOUT,
-            failure_message="Failed to get owners of M365 group -> '{}' ({})".format(
-                group_name,
-                group_id,
-            ),
-        )
+        return None if owners.failed else result
 
     # end method definition
 
-    def add_group_owner(self, group_id: str, owner_id: str) -> dict | None:
+    def add_group_owner(self, group_id: str, owner_id: str) -> bool:
         """Add an owner (user) to a group.
 
         Args:
             group_id (str):
-                The M365 GUID of the group.
+                The ID of the group.
             owner_id (str):
-                The M365 GUID of the new owner.
+                The ID of the user to make owner.
 
         Returns:
-            dict | None:
-                The response of the MS Graph API call or None if the call fails.
+            bool:
+                True if the owner has been added, False otherwise.
 
         """
 
         request_url = self.config()["groupsUrl"] + "/" + group_id + "/owners/$ref"
-        request_header = self.request_header()
 
-        group_member_post_body = {
+        group_owner_post_body = {
             "@odata.id": self.config()["directoryObjects"] + "/" + owner_id,
         }
 
@@ -2107,17 +1726,20 @@ class M365:
             request_url,
         )
 
-        return self.do_request(
+        response = self.do_request(
             url=request_url,
             method="POST",
-            headers=request_header,
-            json_data=group_member_post_body,
+            headers=self.request_header(),
+            json_data=group_owner_post_body,
             timeout=REQUEST_TIMEOUT,
             failure_message="Failed to add owner -> {} to M365 group -> {}".format(
                 owner_id,
                 group_id,
             ),
+            parse_request_response=False,
         )
+
+        return response is not None
 
     # end method definition
 
@@ -2160,24 +1782,22 @@ class M365:
 
     # end method definition
 
-    def purge_deleted_item(self, item_id: str) -> dict | None:
+    def purge_deleted_item(self, item_id: str) -> bool:
         """Purge a single deleted user or group.
 
-        This requires elevated permissions that are typically
-        not available via Graph API.
+        This requires elevated permissions that are typically not available via Graph API.
 
         Args:
             item_id (str):
-                The M365 GUID of the item to purge.
+                The ID of the deleted user or group.
 
         Returns:
-            dict | None:
-                Response of the MS Graph API call or None if the call fails.
+            bool:
+                True if the item has been purged, False otherwise.
 
         """
 
         request_url = self.config()["directoryUrl"] + "/deletedItems/" + item_id
-        request_header = self.request_header()
 
         self.logger.debug(
             "Purging deleted item -> %s; calling -> %s",
@@ -2185,13 +1805,16 @@ class M365:
             request_url,
         )
 
-        return self.do_request(
+        response = self.do_request(
             url=request_url,
             method="DELETE",
-            headers=request_header,
+            headers=self.request_header(),
             timeout=REQUEST_TIMEOUT,
             failure_message="Failed to purge deleted item -> {}".format(item_id),
+            parse_request_response=False,
         )
+
+        return response is not None
 
     # end method definition
 
@@ -2204,119 +1827,78 @@ class M365:
 
         Returns:
             bool:
-                Returns True if a Team is assigned and False otherwise.
+                True if a Team is assigned, False otherwise (also if the group doesn't exist).
 
         """
 
-        response = self.get_group(group_name=group_name)
-        group_id = self.get_result_value(response=response, key="id", index=0)
-        if not group_id:
+        group = self.get_group(group_name=group_name)
+        if not group:
             self.logger.error(
                 "M365 Group -> '%s' not found! Cannot check if it has a M365 Team.",
                 group_name,
             )
             return False
 
-        request_url = self.config()["groupsUrl"] + "/" + group_id + "/team"
-        request_header = self.request_header()
+        request_url = self.config()["groupsUrl"] + "/" + str(group.id) + "/team"
 
         self.logger.debug(
             "Check if M365 Group -> %s (%s) has a M365 Team connected; calling -> %s",
             group_name,
-            group_id,
+            group.id,
             request_url,
         )
 
         response = self.do_request(
             url=request_url,
             method="GET",
-            headers=request_header,
+            headers=self.request_header(),
             timeout=REQUEST_TIMEOUT,
             failure_message="Failed to check if M365 Group -> '{}' ({}) has a M365 Team connected".format(
                 group_name,
-                group_id,
+                group.id,
             ),
             parse_request_response=False,
             show_error=False,
         )
 
-        if response and response.status_code == 200:  # Group has a Team assigned!
-            self.logger.debug("Group -> '%s' (%s) has a M365 Team connected.", group_name, group_id)
+        if response is not None and response.status_code == 200:  # Group has a Team assigned!
+            self.logger.debug("Group -> '%s' (%s) has a M365 Team connected.", group_name, group.id)
             return True
-        elif not response or response.status_code == 404:  # Group does not have a Team assigned!
-            self.logger.debug("Group -> '%s' (%s) has no M365 Team connected.", group_name, group_id)
-            return False
+
+        self.logger.debug("Group -> '%s' (%s) has no M365 Team connected.", group_name, group.id)
 
         return False
 
     # end method definition
 
-    def get_team(self, name: str) -> dict | None:
-        """Get a M365 Team based on its name.
+    def get_team(self, name: str) -> M365TeamResponseModel | None:
+        """Get a M365 Team by its name.
+
+        The Teams API has issues with ampersands in team names (like "Engineering & Construction"), so the team
+        ID is determined via its group (it is the same ID) and the team is read by its ID.
 
         Args:
             name (str):
-                The name of the M365 Team.
+                The name of the team (= the name of its group).
 
         Returns:
-            dict | None:
-                Teams data structure (dictionary) or None if the request fails.
-
-        Example:
-            {
-                '@odata.context': 'https://graph.microsoft.com/v1.0/$metadata#teams',
-                '@odata.count': 1,
-                'value': [
-                    {
-                        'id': '951bd036-c6fc-4da4-bb80-1860f5472a2f',
-                        'createdDateTime': None,
-                        'displayName': 'Procurement',
-                        'description': 'Procurement',
-                        'internalId': None,
-                        'classification': None,
-                        'specialization': None,
-                        'visibility': 'public',
-                        'webUrl': None, ...}]}
-                        'isArchived': None,
-                        'isMembershipLimitedToOwners': None,
-                        'memberSettings': None,
-                        'guestSettings': None,
-                        'messagingSettings': None,
-                        ...
-                    }
-                ]
-            }
+            M365TeamResponseModel | None:
+                The team, or None if the group or the team doesn't exist or the request fails.
 
         """
 
-        # The M365 Teams API has an issues with ampersand characters in team names (like "Engineering & Construction")
-        # So we do a work-around here to first get the Team ID via the Group endpoint of the Graph API and
-        # then fetch the M365 Team via its ID (which is identical to the underlying M365 Group ID)
-        response = self.get_group(group_name=name)
-        team_id = self.get_result_value(response=response, key="id", index=0)
-        if not team_id:
+        group = self.get_group(group_name=name)
+        if not group:
             self.logger.error(
                 "Failed to get the ID of the M365 Team -> '%s' via the M365 Group API!",
                 name,
             )
             return None
 
-        request_url = self.config()["teamsUrl"] + "/" + str(team_id)
-
-        request_header = self.request_header()
-
-        self.logger.debug(
-            "Lookup Microsoft 365 Teams with name -> '%s'; calling -> %s",
-            name,
-            request_url,
-        )
-
-        return self.do_request(
-            url=request_url,
-            method="GET",
-            headers=request_header,
-            timeout=REQUEST_TIMEOUT,
-            failure_message="Failed to get M365 Team -> '{}'".format(name),
+        return self._get_entity(
+            url=self.config()["teamsUrl"] + "/" + str(group.id),
+            model=M365TeamResponseModel,
+            label="Team -> '{}'".format(name),
         )
 
     # end method definition
@@ -2329,8 +1911,10 @@ class M365:
         guest_settings: dict | None = None,
         messaging_settings: dict | None = None,
         fun_settings: dict | None = None,
-    ) -> dict | None:
+    ) -> bool:
         """Add M365 Team based on an existing M365 Group.
+
+        Graph creates the team asynchronously (202 Accepted without a body) - use get_team() to read it later.
 
         Args:
             name (str):
@@ -2378,35 +1962,34 @@ class M365:
                     }
 
         Returns:
-            dict | None:
-                Team information (json - empty text!) or None if the team couldn't be created
-                (e.g. because it exists already).
+            bool:
+                True if the creation of the team has been accepted, False otherwise (e.g. because the group
+                doesn't exist, has no owners or has a team already).
 
         """
 
-        response = self.get_group(group_name=name)
-        group_id = self.get_result_value(response=response, key="id", index=0)
-        if not group_id:
+        group = self.get_group(group_name=name)
+        if not group:
             self.logger.error(
                 "M365 Group -> '%s' not found! It is required for creating a corresponding M365 Team.",
                 name,
             )
-            return None
+            return False
 
-        response = self.get_group_owners(group_name=name)
-        if response is None or "value" not in response or not response["value"]:
+        owners = self.get_group_owners(group_name=name)
+        if not owners:
             self.logger.warning(
                 "M365 Group -> '%s' has no owners. This is required for creating a corresponding M365 Team.",
                 name,
             )
-            return None
+            return False
 
         team_post_body: dict = {
             "template@odata.bind": "{}('{}')".format(
                 self.config()["teamsTemplatesUrl"],
                 template_name,
             ),
-            "group@odata.bind": "{}('{}')".format(self.config()["groupsUrl"], group_id),
+            "group@odata.bind": "{}('{}')".format(self.config()["groupsUrl"], group.id),
         }
         if member_settings:
             team_post_body["memberSettings"] = member_settings
@@ -2418,40 +2001,40 @@ class M365:
             team_post_body["funSettings"] = fun_settings
 
         request_url = self.config()["teamsUrl"]
-        request_header = self.request_header()
 
         self.logger.debug("Adding M365 Team -> '%s'; calling -> %s", name, request_url)
         self.logger.debug("M365 Team attributes -> %s", str(team_post_body))
 
-        return self.do_request(
+        response = self.do_request(
             url=request_url,
             method="POST",
             json_data=team_post_body,
-            headers=request_header,
+            headers=self.request_header(),
             timeout=REQUEST_TIMEOUT,
             failure_message="Failed to add M365 Team -> '{}'".format(name),
+            parse_request_response=False,
         )
+
+        return response is not None
 
     # end method definition
 
-    def delete_team(self, team_id: str, show_error: bool = True) -> dict | None:
-        """Delete Microsoft 365 Team with a specific ID.
+    def delete_team(self, team_id: str, show_error: bool = True) -> bool:
+        """Delete a Microsoft 365 Team (and its group) with a specific ID.
 
         Args:
             team_id (str):
-                The ID of the Microsoft 365 Team to delete.
+                The ID of the team (= the ID of its group).
             show_error (bool, optional):
-                Should an error be logged if the team cannot be deleted. Defaults to True.
+                Whether or not an error should be logged if the deletion fails. Defaults to True.
 
         Returns:
-            dict | None:
-                Response dictionary if the team has been deleted, None otherwise.
+            bool:
+                True if the team has been deleted, False otherwise.
 
         """
 
         request_url = self.config()["groupsUrl"] + "/" + team_id
-
-        request_header = self.request_header()
 
         self.logger.debug(
             "Delete Microsoft 365 Teams with ID -> %s; calling -> %s",
@@ -2459,110 +2042,77 @@ class M365:
             request_url,
         )
 
-        return self.do_request(
+        response = self.do_request(
             url=request_url,
             method="DELETE",
-            headers=request_header,
+            headers=self.request_header(),
             timeout=REQUEST_TIMEOUT,
             warning_message="M365 Team with ID -> {} is already deleted.".format(team_id),
             failure_message="Failed to delete M365 Team with ID -> {}".format(team_id),
             show_error=show_error,
+            parse_request_response=False,
         )
+
+        return response is not None
 
     # end method definition
 
     def delete_teams(self, name: str) -> bool:
-        """Delete Microsoft 365 Teams with a specific name.
-
-        Microsoft 365 allows to have multiple teams with the same name. So this method may delete
-        multiple teams if they have the same name. The Graph API we use here
-        is the M365 Group API as deleting the group also deletes the associated team.
+        """Delete Microsoft 365 Teams (groups) with a specific name.
 
         Args:
             name (str):
-                The name of the Microsoft 365 Team.
+                The name of the teams to delete.
 
         Returns:
             bool:
-                True if teams have been deleted, False otherwise.
+                True if teams have been deleted, False if there are none or they couldn't be read.
 
         """
 
-        # We need a special handling of team names with single quotes:
-        escaped_group_name = name.replace("'", "''")
-        encoded_group_name = quote(escaped_group_name, safe="")
-        request_url = self.config()["groupsUrl"] + "?$filter=displayName eq '{}'".format(encoded_group_name)
-
-        request_header = self.request_header()
-
-        self.logger.debug(
-            "Delete all Microsoft 365 Teams with name -> '%s'; calling -> %s",
-            name,
-            request_url,
-        )
-
-        existing_teams = self.do_request(
-            url=request_url,
-            method="GET",
-            headers=request_header,
-            timeout=REQUEST_TIMEOUT,
-            failure_message="Failed to get list of M365 Teams to delete",
-        )
-
-        if existing_teams:
-            data = existing_teams.get("value")
-            if data:
-                counter = 0
-                for team in data:
-                    team_id = team.get("id")
-                    response = self.delete_team(team_id)
-
-                    if not response:
-                        self.logger.error(
-                            "Failed to delete M365 Team -> '%s' (%s)!",
-                            name,
-                            team_id,
-                        )
-                        continue
-                    counter += 1
-
-                self.logger.info(
-                    "%s M365 Team%s with name -> '%s' %s been deleted.",
-                    str(counter),
-                    "s" if counter > 1 else "",
-                    name,
-                    "have" if counter > 1 else "has",
-                )
-                return True
-            else:
-                self.logger.info("No M365 Team with name -> '%s' found.", name)
-                return False
-        else:
+        teams = self.get_groups(query=M365GroupQueryModel(display_name=name, select=["id", "displayName"]))
+        if teams is None:
             self.logger.error("Failed to retrieve M365 Teams with name -> '%s'!", name)
             return False
+        if not teams:
+            self.logger.info("No M365 Team with name -> '%s' found.", name)
+            return False
+
+        counter = 0
+        for team in teams:
+            if not self.delete_team(team_id=str(team.id)):
+                self.logger.error(
+                    "Failed to delete M365 Team -> '%s' (%s)!",
+                    name,
+                    team.id,
+                )
+                continue
+            counter += 1
+
+        self.logger.info(
+            "%s M365 Team%s with name -> '%s' %s been deleted.",
+            str(counter),
+            "s" if counter > 1 else "",
+            name,
+            "have" if counter > 1 else "has",
+        )
+
+        return True
 
     # end method definition
 
     def delete_all_teams(self, exception_list: list | None = None, pattern_list: list | None = None) -> bool:
         """Delete all teams (groups) based on patterns and exceptions.
 
-        Only delete MS Teams that are NOT on the exception list AND
-        that are matching at least one of the patterns in the provided pattern list.
-
-        This method is used for general cleanup of teams. Be aware that deleted teams
-        are still listed under https://admin.microsoft.com/#/deletedgroups and it
-        may take some days until M365 finally deletes them.
-
         Args:
             exception_list (list | None, optional):
                 A list of group names that should not be deleted.
             pattern_list (list | None, optional):
-                A list of patterns for group names to be deleted
-                (regular expression).
+                A list of regular expressions - groups with matching names are deleted.
 
         Returns:
             bool:
-                True if teams have been deleted, False otherwise.
+                True if the groups could be read, False otherwise.
 
         """
 
@@ -2572,12 +2122,12 @@ class M365:
 
         # Phase 1: Build a stable deletion list first, then delete in phase 2.
         # This avoids mutating the paged collection while iterating over it.
-        groups = self.get_groups_iterator()
+        groups = self.iter_groups(query=M365GroupQueryModel(select=["id", "displayName"], page_size=999))
         deletion_candidates: list[tuple[str, str]] = []
 
         for group in groups:
-            group_id = group.get("id", None)
-            group_name = group.get("displayName", None)
+            group_id = group.id
+            group_name = group.display_name
             if not group_name or not group_id:
                 continue
 
@@ -2609,6 +2159,9 @@ class M365:
                     group_id,
                 )
 
+        if groups.failed:
+            self.logger.error("Failed to read all M365 groups - deleting only the matching groups read so far!")
+
         # Phase 2: Delete collected groups by ID.
         deleted_counter = 0
         for group_id, group_name in deletion_candidates:
@@ -2617,8 +2170,7 @@ class M365:
                 group_name,
                 group_id,
             )
-            response = self.delete_team(team_id=group_id, show_error=False)
-            if response:
+            if self.delete_team(team_id=group_id, show_error=False):
                 deleted_counter += 1
 
         self.logger.info(
@@ -2628,145 +2180,67 @@ class M365:
             "" if len(deletion_candidates) == 1 else "s",
             "" if len(deletion_candidates) == 1 else "s",
         )
-        return True
+
+        return not groups.failed
 
     # end method definition
 
     def get_team_channels(
-        self,
-        name: str,
-        select: str | None = None,
-        filter_expression: str | None = None,
-        order_by: str | None = None,
-    ) -> dict | None:
-        """Get channels of a M365 Team based on the team name.
+        self, name: str, query: M365ChannelQueryModel | None = None
+    ) -> list[M365ChannelResponseModel] | None:
+        """Get the channels of a M365 Team.
 
         Args:
             name (str):
-                The name of the M365 team.
-            select (str, optional):
-                Fields to select from the result set (e.g., "id,displayName,description").
-                If not specified, all fields are returned. Reduces payload size when set.
-            filter_expression (str, optional):
-                OData filter expression to filter the results (e.g., "displayName eq 'General'").
-                See https://learn.microsoft.com/en-us/graph/query-parameters#filter-parameter
-            order_by (str, optional):
-                Field(s) to order results by (e.g., "displayName asc" or "createdDateTime desc").
+                The name of the team.
+            query (M365ChannelQueryModel | None, optional):
+                Criteria for the channels (display_name, membership_type) and properties. Defaults to None
+                (all channels).
 
         Returns:
-            dict | None:
-                The channel data structure (dictionary) or None if the request fails.
-
-        Example:
-            {
-                '@odata.context': "https://graph.microsoft.com/v1.0/$metadata#teams('951bd036-c6fc-4da4-bb80-1860f5472a2f')/channels",
-                '@odata.count': 1,
-                'value': [
-                    {
-                        'id': '19:yPmPnXoFtvs5jmgL7fG-iXNENVMLsB_WSrxYK-zKakY1@thread.tacv2',
-                        'createdDateTime': '2023-08-11T14:11:35.986Z',
-                        'displayName': 'General',
-                        'description': 'Procurement',
-                        'isFavoriteByDefault': None,
-                        'email': None,
-                        'tenantId': '417e6e3a-82e6-4aa0-9d47-a7734ca3daea',
-                        'webUrl': 'https://teams.microsoft.com/l/channel/19%3AyPmPnXoFtvs5jmgL7fG-iXNENVMLsB_WSrxYK-zKakY1%40thread.tacv2/Procurement?groupId=951bd036-c6fc-4da4-bb80-1860f5472a2f&tenantId=417e6e3a-82e6-4aa0-9d47-a7734ca3daea&allowXTenantAccess=False',
-                        'membershipType': 'standard'
-                    }
-                ]
-            }
+            list[M365ChannelResponseModel] | None:
+                The channels, or None if the team doesn't exist or the request fails.
 
         """
 
-        response = self.get_team(name=name)
-        team_id = self.get_result_value(response=response, key="id", index=0)
-        if not team_id:
+        team = self.get_team(name=name)
+        if not team:
             return None
 
-        request_url = self.config()["teamsUrl"] + "/" + str(team_id) + "/channels"
-
-        request_header = self.request_header()
-
-        self.logger.debug(
-            "Retrieve channels of Microsoft 365 Team -> '%s'; calling -> %s",
-            name,
-            request_url,
+        channels = self._iter_collection(
+            url=self.config()["teamsUrl"] + "/" + str(team.id) + "/channels",
+            model=M365ChannelResponseModel,
+            query=query or M365ChannelQueryModel(),
+            label="channels of Team -> '{}' ({})".format(name, team.id),
         )
+        result = list(channels)
 
-        # Build query parameters
-        params = {}
-        if select:
-            params["$select"] = select
-        if filter_expression:
-            params["$filter"] = filter_expression
-        if order_by:
-            params["$orderby"] = order_by
-
-        return self.do_request(
-            url=request_url,
-            method="GET",
-            headers=request_header,
-            params=params or None,
-            timeout=REQUEST_TIMEOUT,
-            failure_message="Failed to get Channels for M365 Team -> '{}' ({})".format(
-                name,
-                team_id,
-            ),
-        )
+        return None if channels.failed else result
 
     # end method definition
 
-    def get_team_channel_tabs(self, team_name: str, channel_name: str) -> dict | None:
-        """Get tabs of an M365 Team channel based on the team and channel names.
+    def get_team_channel_tabs(self, team_name: str, channel_name: str) -> list[M365ChannelTabResponseModel] | None:
+        """Get the tabs of a channel of a M365 Team - with their apps.
 
         Args:
             team_name (str):
-                The name of the M365 Team.
+                The name of the team.
             channel_name (str):
-                The name of the M365 Team channel.
+                The name of the channel, e.g. "General".
 
         Returns:
-            dict | None:
-                Tabs data structure (dictionary) or None if the request fails.
-
-        Example:
-            {
-                '@odata.context': "https://graph.microsoft.com/v1.0/$metadata#teams('951bd036-c6fc-4da4-bb80-1860f5472a2f')/channels('19%3AyPmPnXoFtvs5jmgL7fG-iXNENVMLsB_WSrxYK-zKakY1%40thread.tacv2')/tabs",
-                '@odata.count': 1,
-                'value': [
-                    {
-                        'id': '66f44e9a-0741-49a4-9500-ec82cc120115',
-                        'displayName': 'Procurement',
-                        'webUrl': 'https://teams.microsoft.com/l/entity/2851980b-95dc-4118-a1f5-5ae1894eaaaf/_djb2_msteams_prefix_66f44e9a-0741-49a4-9500-ec82cc120115?webUrl=https%3a%2f%2fotcs.fqdn.tld.com%2fcssupport%2fxecmoffice%2fteamsapp.html%3fnodeId%3d13178%26type%3dcontainer%26parentId%3d2000%26target%3dcontent%26csurl%3dhttps%3a%2f%2fotcs.fqdn.tld.com%2fcs%2fcs%26appId%3da168b00d-3ad9-46ac-8798-578c1961e1ed%26showBW%3dtrue%26title%3dProcurement&label=Procurement&context=%7b%0d%0a++%22canvasUrl%22%3a+%22https%3a%2f%2fotcs.fqdn.tld.com%2fcssupport%2fxecmoffice%2fteamsapp.html%3fnodeId%3d13178%26type%3dcontainer%26parentId%3d2000%26target%3dcontent%26csurl%3dhttps%3a%2f%2fotcs.fqdn.tld.com%2fcs%2fcs%26appId%3da168b00d-3ad9-46ac-8798-578c1961e1ed%22%2c%0d%0a++%22channelId%22%3a+%2219%3ayPmPnXoFtvs5jmgL7fG-iXNENVMLsB_WSrxYK-zKakY1%40thread.tacv2%22%2c%0d%0a++%22subEntityId%22%3a+null%0d%0a%7d&groupId=951bd036-c6fc-4da4-bb80-1860f5472a2f&tenantId=417e6e3a-82e6-4aa0-9d47-a7734ca3daea',
-                        'configuration':
-                        {
-                            'entityId': '13178',
-                            'contentUrl': 'https://otcs.fqdn.tld.com/cssupport/xecmoffice/teamsapp.html?nodeId=13178&type=container&parentId=2000&target=content&csurl=https://otcs.fqdn.tld.com/cs/cs&appId=a168b00d-3ad9-46ac-8798-578c1961e1ed',
-                            'removeUrl': None,
-                            'websiteUrl': 'https://otcs.fqdn.tld.com/cssupport/xecmoffice/teamsapp.html?nodeId=13178&type=container&parentId=2000&target=content&csurl=https://otcs.fqdn.tld.com/cs/cs&appId=a168b00d-3ad9-46ac-8798-578c1961e1ed&showBW=true&title=Procurement',
-                            'dateAdded': '2023-08-12T08:57:35.895Z'
-                        }
-                    }
-                ]
-            }
+            list[M365ChannelTabResponseModel] | None:
+                The tabs (teams_app is the app of the tab), or None if the team or channel doesn't exist or the
+                request fails.
 
         """
 
-        response = self.get_team(name=team_name)
-        team_id = self.get_result_value(response=response, key="id", index=0)
-        if not team_id:
+        team = self.get_team(name=team_name)
+        if not team:
             return None
 
-        # Get the channels of the M365 Team:
-        response = self.get_team_channels(name=team_name)
-        if not response or not response["value"] or not response["value"][0]:
-            return None
-
-        # Look the channel by name and then retrieve its ID:
-        channel = next(
-            (item for item in response["value"] if item["displayName"] == channel_name),
-            None,
-        )
+        channels = self.get_team_channels(name=team_name)
+        channel = next((item for item in channels or [] if item.display_name == channel_name), None)
         if not channel:
             self.logger.error(
                 "Cannot find Channel -> '%s' on M365 Team -> '%s'!",
@@ -2774,268 +2248,129 @@ class M365:
                 team_name,
             )
             return None
-        channel_id = channel["id"]
 
-        request_url = self.config()["teamsUrl"] + "/" + str(team_id) + "/channels/" + str(channel_id) + "/tabs"
-
-        request_header = self.request_header()
-
-        self.logger.debug(
-            "Retrieve Tabs of Microsoft 365 Teams -> %s and Channel -> %s; calling -> %s",
-            team_name,
-            channel_name,
-            request_url,
-        )
-
-        return self.do_request(
-            url=request_url,
-            method="GET",
-            headers=request_header,
-            timeout=REQUEST_TIMEOUT,
-            failure_message="Failed to get Tabs for M365 Team -> '{}' ({}) and Channel -> '{}' ({})".format(
-                team_name,
-                team_id,
-                channel_name,
-                channel_id,
+        tabs = self._iter_collection(
+            url=self.config()["teamsUrl"] + "/" + str(team.id) + "/channels/" + str(channel.id) + "/tabs",
+            model=M365ChannelTabResponseModel,
+            query=M365ChannelTabQueryModel(),
+            label="tabs of Team -> '{}' ({}) and Channel -> '{}' ({})".format(
+                team_name, team.id, channel_name, channel.id
             ),
         )
+        result = list(tabs)
+
+        return None if tabs.failed else result
 
     # end method definition
 
-    def get_teams_apps(self, filter_expression: str = "") -> dict | None:
-        """Get a list of MS Teams apps in catalog that match a given filter criterion.
-
-        Args:
-            filter_expression (str, optional):
-                Filter string see https://learn.microsoft.com/en-us/graph/filter-query-parameter
-
-        Returns:
-            dict | None:
-                Response of the MS Graph API call or None if the call fails.
+    def get_teams_apps(self, query: M365TeamsAppQueryModel | None = None) -> list[M365TeamsAppResponseModel] | None:
+        """Get the MS Teams apps in the app catalog of the tenant that match a query - with their definitions.
 
         Example:
-            {
-                '@odata.context': 'https://graph.microsoft.com/v1.0/$metadata#appCatalogs/teamsApps(appDefinitions())',
-                '@odata.count': 1,
-                'value': [
-                    {
-                        'id': '2851980b-95dc-4118-a1f5-5ae1894eaaaf',
-                        'externalId': 'dd4af790-d8ff-47a0-87ad-486318272c7a',
-                        'displayName': 'OpenText Extended ECM',
-                        'distributionMethod': 'organization',
-                        'appDefinitions@odata.context': "https://graph.microsoft.com/v1.0/$metadata#appCatalogs/teamsApps('2851980b-95dc-4118-a1f5-5ae1894eaaaf')/appDefinitions",
-                        'appDefinitions': [
-                            {
-                                'id': 'Mjg1MTk4MGItOTVkYy00MTE4LWExZjUtNWFlMTg5NGVhYWFmIyMyMi40IyNQdWJsaXNoZWQ=',
-                                'teamsAppId': '2851980b-95dc-4118-a1f5-5ae1894eaaaf',
-                                'displayName': 'OpenText Extended ECM',
-                                'version': '22.4',
-                                'publishingState': 'published',
-                                'shortDescription': 'Add a tab for an Extended ECM business workspace.',
-                                'description': 'View and interact with OpenText Extended ECM business workspaces',
-                                'lastModifiedDateTime': None,
-                                'createdBy': None,
-                                'authorization': {
-                                    'requiredPermissionSet': {...}
-                                }
-                            }
-                        ]
-                    }
-                ]
-            }
+            >>> apps = m365.get_teams_apps(query=M365TeamsAppQueryModel(external_id="dd4af790-..."))
+            >>> apps[0].id, apps[0].version  # internal app ID and version in the catalog
+
+        Args:
+            query (M365TeamsAppQueryModel | None, optional):
+                The criteria (external_id, display_name, display_name_contains, distribution_method).
+                Defaults to None (all apps).
+
+        Returns:
+            list[M365TeamsAppResponseModel] | None:
+                The apps, or None if the request fails.
 
         """
 
-        query = {"$expand": "AppDefinitions"}
-
-        if filter_expression:
-            query["$filter"] = filter_expression
-
-        encoded_query = urllib.parse.urlencode(query, doseq=True)
-        request_url = self.config()["teamsAppsUrl"] + "?" + encoded_query
-
-        if filter_expression:
-            self.logger.debug(
-                "Get list of MS Teams Apps using filter -> %s; calling -> %s",
-                filter_expression,
-                request_url,
-            )
-            failure_message = "Failed to get list of M365 Teams apps using filter -> {}".format(
-                filter_expression,
-            )
-        else:
-            self.logger.debug(
-                "Get list of all MS Teams Apps; calling -> %s",
-                request_url,
-            )
-            failure_message = "Failed to get list of M365 Teams apps"
-
-        request_header = self.request_header()
-
-        return self.do_request(
-            url=request_url,
-            method="GET",
-            headers=request_header,
-            timeout=REQUEST_TIMEOUT,
-            failure_message=failure_message,
+        apps = self._iter_collection(
+            url=self.config()["teamsAppsUrl"],
+            model=M365TeamsAppResponseModel,
+            query=query or M365TeamsAppQueryModel(),
+            label="Teams apps",
         )
+        result = list(apps)
+
+        return None if apps.failed else result
 
     # end method definition
 
-    def get_teams_app(self, app_id: str) -> dict | None:
-        """Get a specific MS Teams app in catalog based on the known (internal) app ID.
+    def get_teams_app(self, app_id: str) -> M365TeamsAppResponseModel | None:
+        """Get a MS Teams app of the app catalog by its (internal) ID - with its definitions.
 
         Args:
             app_id (str):
-                ID of the app (this is NOT the external ID but the internal ID).
+                The ID of the app in the catalog (the internal app ID).
 
         Returns:
-            dict | None:
-                Response of the MS Graph API call or None if the call fails.
-
-        Example:
-            {
-                '@odata.context': 'https://graph.microsoft.com/v1.0/$metadata#appCatalogs/teamsApps(appDefinitions())/$entity',
-                'id': 'ccabe3fb-316f-40e0-a486-1659682cb8cd',
-                'externalId': 'dd4af790-d8ff-47a0-87ad-486318272c7a',
-                'displayName': 'Extended ECM',
-                'distributionMethod': 'organization',
-                'appDefinitions@odata.context': "https://graph.microsoft.com/v1.0/$metadata#appCatalogs/teamsApps('ccabe3fb-316f-40e0-a486-1659682cb8cd')/appDefinitions",
-                'appDefinitions': [
-                    {
-                        'id': 'Y2NhYmUzZmItMzE2Zi00MGUwLWE0ODYtMTY1OTY4MmNiOGNkIyMyNC4yLjAjI1B1Ymxpc2hlZA==',
-                        'teamsAppId': 'ccabe3fb-316f-40e0-a486-1659682cb8cd',
-                        'displayName': 'Extended ECM',
-                        'version': '24.2.0',
-                        'publishingState': 'published',
-                        'shortDescription': 'Add a tab for an Extended ECM business workspace.',
-                        'description': 'View and interact with OpenText Extended ECM business workspaces',
-                        'lastModifiedDateTime': None,
-                        'createdBy': None,
-                        'authorization': {...}
-                    }
-                ]
-            }
+            M365TeamsAppResponseModel | None:
+                The app, or None if it doesn't exist or the request fails.
 
         """
 
-        query = {"$expand": "AppDefinitions"}
-        encoded_query = urllib.parse.urlencode(query, doseq=True)
-        request_url = self.config()["teamsAppsUrl"] + "/" + app_id + "?" + encoded_query
-
-        self.logger.debug(
-            "Get M365 Teams App with ID -> %s; calling -> %s",
-            app_id,
-            request_url,
+        return self._get_entity(
+            url=self.config()["teamsAppsUrl"] + "/" + app_id + "?$expand=appDefinitions",
+            model=M365TeamsAppResponseModel,
+            label="Teams app with ID -> {}".format(app_id),
         )
-
-        request_header = self.request_header()
-
-        response = self.do_request(
-            url=request_url,
-            method="GET",
-            headers=request_header,
-            timeout=REQUEST_TIMEOUT,
-            failure_message="Failed to get M365 Teams app with ID -> {}".format(app_id),
-        )
-
-        return response
 
     # end method definition
 
     def get_teams_apps_of_user(
-        self,
-        user_id: str,
-        filter_expression: str = "",
-    ) -> dict | None:
-        """Get a list of MS Teams apps of a user that match a given filter criterion.
+        self, user_id: str, query: M365TeamsAppInstallationQueryModel | None = None
+    ) -> list[M365TeamsAppInstallationResponseModel] | None:
+        """Get the MS Teams apps installed for a user that match a query.
 
         Args:
             user_id (str):
-                The M365 GUID of the user (can also be the M365 email of the user)
-            filter_expression (str, optional):
-                Filter string see https://learn.microsoft.com/en-us/graph/filter-query-parameter
+                The ID of the user (can also be the email / user principal name).
+            query (M365TeamsAppInstallationQueryModel | None, optional):
+                The criteria (app_id, app_external_id, app_display_name, app_display_name_contains).
+                Defaults to None (all installed apps).
 
         Returns:
-            dict | None:
-                Response of the MS Graph API call or None if the call fails.
+            list[M365TeamsAppInstallationResponseModel] | None:
+                The installations (with teams_app and teams_app_definition), or None if the request fails.
 
         """
 
-        query = {"$expand": "teamsAppDefinition"}
-        if filter_expression:
-            query["$filter"] = filter_expression
-
-        encoded_query = urllib.parse.urlencode(query, doseq=True)
-        request_url = self.config()["usersUrl"] + "/" + user_id + "/teamwork/installedApps?" + encoded_query
-
-        self.logger.debug(
-            "Get list of M365 Teams Apps for user -> %s using query -> %s; calling -> %s",
-            user_id,
-            query,
-            request_url,
+        apps = self._iter_collection(
+            url=self.config()["usersUrl"] + "/" + user_id + "/teamwork/installedApps",
+            model=M365TeamsAppInstallationResponseModel,
+            query=query or M365TeamsAppInstallationQueryModel(),
+            label="Teams apps of user -> {}".format(user_id),
         )
+        result = list(apps)
 
-        request_header = self.request_header()
-
-        response = self.do_request(
-            url=request_url,
-            method="GET",
-            headers=request_header,
-            timeout=REQUEST_TIMEOUT,
-            failure_message="Failed to get M365 Teams apps for user -> {}".format(
-                user_id,
-            ),
-        )
-
-        return response
+        return None if apps.failed else result
 
     # end method definition
 
     def get_teams_apps_of_team(
-        self,
-        team_id: str,
-        filter_expression: str = "",
-    ) -> dict | None:
-        """Get a list of MS Teams apps of a M365 team that match a given filter criterion.
+        self, team_id: str, query: M365TeamsAppInstallationQueryModel | None = None
+    ) -> list[M365TeamsAppInstallationResponseModel] | None:
+        """Get the MS Teams apps installed for a team that match a query.
 
         Args:
             team_id (str):
-                The M365 ID of the team.
-            filter_expression (str, optional):
-                Filter string see https://learn.microsoft.com/en-us/graph/filter-query-parameter
+                The ID of the team.
+            query (M365TeamsAppInstallationQueryModel | None, optional):
+                The criteria (app_id, app_external_id, app_display_name, app_display_name_contains).
+                Defaults to None (all installed apps).
 
         Returns:
-            dict | None:
-                Response of the MS Graph API call or None if the call fails.
+            list[M365TeamsAppInstallationResponseModel] | None:
+                The installations (with teams_app and teams_app_definition), or None if the request fails.
 
         """
 
-        query = {"$expand": "teamsAppDefinition"}
-        if filter_expression:
-            query["$filter"] = filter_expression
-
-        encoded_query = urllib.parse.urlencode(query, doseq=True)
-        request_url = self.config()["teamsUrl"] + "/" + team_id + "/installedApps?" + encoded_query
-
-        self.logger.debug(
-            "Get list of M365 Teams Apps for M365 Team -> %s using query -> %s; calling -> %s",
-            team_id,
-            query,
-            request_url,
+        apps = self._iter_collection(
+            url=self.config()["teamsUrl"] + "/" + team_id + "/installedApps",
+            model=M365TeamsAppInstallationResponseModel,
+            query=query or M365TeamsAppInstallationQueryModel(),
+            label="Teams apps of Team -> {}".format(team_id),
         )
+        result = list(apps)
 
-        request_header = self.request_header()
-
-        return self.do_request(
-            url=request_url,
-            method="GET",
-            headers=request_header,
-            timeout=REQUEST_TIMEOUT,
-            failure_message="Failed to get list of M365 Teams apps for M365 Team -> {}".format(
-                team_id,
-            ),
-        )
+        return None if apps.failed else result
 
     # end method definition
 
@@ -3070,57 +2405,27 @@ class M365:
         app_path: str,
         update_existing_app: bool = False,
         app_catalog_id: str = "",
-    ) -> dict | None:
-        """Upload a new app package to the catalog of MS Teams apps.
+    ) -> M365TeamsAppResponseModel | None:
+        """Upload a new app package to the catalog of MS Teams apps - or a new version of an existing app.
 
-        This is not possible with client secret credentials
-        but requires a token of a user authenticated with username + password.
-        See https://learn.microsoft.com/en-us/graph/api/teamsapp-publish
-        (permissions table on that page).
-
-        For updates see: https://learn.microsoft.com/en-us/graph/api/teamsapp-update?view=graph-rest-1.0&tabs=http
+        This is not possible with client secret credentials but requires a token of a user authenticated with
+        username + password. See https://learn.microsoft.com/en-us/graph/api/teamsapp-publish (permissions table
+        on that page). For updates see https://learn.microsoft.com/en-us/graph/api/teamsapp-update.
 
         Args:
             app_path (str):
-                The file path (with directory) to the app package to upload.
+                The file path (with directory) to the app package (zip file) to upload.
             update_existing_app (bool, optional):
-                Whether or not to update an existing app with the same name. Defaults to False.
+                Whether or not to update an existing app. Defaults to False.
             app_catalog_id (str, optional):
-                The unique ID of the app. It is the ID the app has in
-                the catalog - which is different from the ID an app gets
-                after installation (which is tenant specific). Required if
-                update_existing_app is True. Defaults to "".
+                The ID of the app in the catalog (the internal app ID - different from the ID an app gets after
+                installation). Required if update_existing_app is True. Defaults to "".
 
         Returns:
-            dict | None:
-                Response of the MS GRAPH API REST call or None if the request fails
-                The responses are different depending if it is an install or upgrade!!
-
-        Example return for upgrades ("teamsAppId" is the "internal" ID of the app):
-            {
-                '@odata.context': "https://graph.microsoft.com/v1.0/$metadata#appCatalogs/teamsApps('3f749cca-8cb0-4925-9fa0-ba7aca2014af')/appDefinitions/$entity",
-                'id': 'M2Y3NDljY2EtOGNiMC00OTI1LTlmYTAtYmE3YWNhMjAxNGFmIyMyNC4yLjAjI1B1Ymxpc2hlZA==',
-                'teamsAppId': '3f749cca-8cb0-4925-9fa0-ba7aca2014af',
-                'displayName': 'IDEA-TE - Extended ECM 24.2.0',
-                'version': '24.2.0',
-                'publishingState': 'published',
-                'shortDescription': 'Add a tab for an Extended ECM business workspace.',
-                'description': 'View and interact with OpenText Extended ECM business workspaces',
-                'lastModifiedDateTime': None,
-                'createdBy': None,
-                'authorization': {
-                    'requiredPermissionSet': {...}
-                }
-            }
-
-            Example return for new installations ("id" is the "internal" ID of the app):
-            {
-                '@odata.context': 'https://graph.microsoft.com/v1.0/$metadata#appCatalogs/teamsApps/$entity',
-                'id': '6c672afd-37fc-46c6-8365-d499aba3808b',
-                'externalId': 'dd4af790-d8ff-47a0-87ad-486318272c7a',
-                'displayName': 'OpenText Extended ECM',
-                'distributionMethod': 'organization'
-            }
+            M365TeamsAppResponseModel | None:
+                The app - id is the internal app ID for new apps and for updates alike (Graph returns the new app
+                definition for updates; it is the only entry of app_definitions then). None if the request
+                fails.
 
         """
 
@@ -3167,55 +2472,71 @@ class M365:
             request_url,
         )
 
-        return self.do_request(
+        response = self.do_request(
             url=request_url,
             method="POST",
             headers=request_header,
             data=app_data,
             timeout=REQUEST_TIMEOUT,
-            failure_message="Failed to update existing M365 Teams app -> '{}' (may be because it is not a new version)".format(
+            failure_message="Failed to {} M365 Teams app -> '{}'{}".format(
+                "update existing" if update_existing_app else "upload",
                 app_path,
+                " (may be because it is not a new version)" if update_existing_app else "",
             ),
         )
+        if response is None:
+            return None
+
+        try:
+            if not update_existing_app:
+                return M365TeamsAppResponseModel.model_validate(response)
+            # An update returns the new app definition - its teamsAppId is the internal app ID:
+            definition = M365TeamsAppDefinitionResponseModel.model_validate(response)
+            return M365TeamsAppResponseModel(
+                id=definition.teams_app_id or app_catalog_id,
+                display_name=definition.display_name,
+                app_definitions=[definition],
+            )
+        except ValidationError as validation_error:
+            self.logger.error("Cannot interpret uploaded M365 Teams app; error -> %s", str(validation_error))
+            return None
 
     # end method definition
 
-    def remove_teams_app(self, app_id: str) -> None:
+    def remove_teams_app(self, app_id: str) -> bool:
         """Remove MS Teams App from the app catalog.
 
         Args:
             app_id (str):
-                The Microsoft 365 GUID of the MS Teams app.
+                The ID of the app in the catalog (the internal app ID).
+
+        Returns:
+            bool:
+                True if the app has been removed, False otherwise.
 
         """
 
         request_url = self.config()["teamsAppsUrl"] + "/" + app_id
+
         # Here we need the credentials of an authenticated user!
         # (not the application credentials (client_id, client_secret))
-        request_header = self.request_header_user()
-
-        # Make the DELETE request to remove the app from the app catalog
         response = self.do_request(
             request_url,
             method="DELETE",
-            headers=request_header,
+            headers=self.request_header_user(),
             timeout=REQUEST_TIMEOUT,
             parse_request_response=False,
             failure_message="Failed to remove M365 Teams app with ID -> {} from app catalog".format(app_id),
         )
+        if response is None:
+            return False
 
-        # Check the status code of the response
-        if response and response.status_code == 204:
-            self.logger.debug(
-                "The M365 Teams app with ID -> %s has been successfully removed from the app catalog.",
-                app_id,
-            )
-        elif response:
-            self.logger.error(
-                "An error occurred while removing the M365 Teams app from the M365 app catalog. Status code -> %s. Error message -> %s",
-                response.status_code,
-                response.text,
-            )
+        self.logger.debug(
+            "The M365 Teams app with ID -> %s has been successfully removed from the app catalog.",
+            app_id,
+        )
+
+        return True
 
     # end method definition
 
@@ -3225,24 +2546,25 @@ class M365:
         app_name: str = "",
         app_internal_id: str = "",
         show_error: bool = False,
-    ) -> dict | None:
+    ) -> bool:
         """Assign (add) a M365 Teams app to a M365 user.
 
-        See: https://learn.microsoft.com/en-us/graph/api/userteamwork-post-installedapps?view=graph-rest-1.0&tabs=http
+        See: https://learn.microsoft.com/en-us/graph/api/userteamwork-post-installedapps
 
         Args:
             user_id (str):
-                The M365 GUID of the user (can also be the M365 email of the user).
+                The ID of the user (can also be the email / user principal name).
             app_name (str, optional):
-                The exact name of the app. Not needed if app_internal_id is provided.
+                The (part of the) name of the app - used to find the app if app_internal_id is not given.
             app_internal_id (str, optional):
-                The internal ID of the app. If not provided it will be derived from app_name.
+                The ID of the app in the catalog (the internal app ID).
             show_error (bool, optional):
-                Whether or not an error should be displayed if the user is not found.
+                Whether or not an error should be logged in case of a failure (it can fail because the app is
+                assigned organization-wide). Defaults to False.
 
         Returns:
-            dict | None:
-                The response of the MS Graph API call or None if the call fails.
+            bool:
+                True if the app has been assigned, False otherwise.
 
         """
 
@@ -3250,27 +2572,20 @@ class M365:
             self.logger.error(
                 "Either the internal App ID or the App name need to be provided!",
             )
-            return None
+            return False
 
         if not app_internal_id:
-            response = self.get_teams_apps(
-                filter_expression="contains(displayName, '{}')".format(app_name),
-            )
-            app_internal_id = self.get_result_value(
-                response=response,
-                key="id",
-                index=0,
-            )
+            apps = self.get_teams_apps(query=M365TeamsAppQueryModel(display_name_contains=app_name))
+            app_internal_id = apps[0].id if apps else None
             if not app_internal_id:
                 self.logger.error(
                     "M365 Teams App -> '%s' not found! Cannot assign App to user -> %s.",
                     app_name,
                     user_id,
                 )
-                return None
+                return False
 
         request_url = self.config()["usersUrl"] + "/" + user_id + "/teamwork/installedApps"
-        request_header = self.request_header()
 
         post_body = {
             "teamsApp@odata.bind": self.config()["teamsAppsUrl"] + "/" + app_internal_id,
@@ -3284,10 +2599,10 @@ class M365:
             request_url,
         )
 
-        return self.do_request(
+        response = self.do_request(
             url=request_url,
             method="POST",
-            headers=request_header,
+            headers=self.request_header(),
             json_data=post_body,
             timeout=REQUEST_TIMEOUT,
             failure_message="Failed to assign M365 Teams app -> '{}' ({}) to M365 user -> {}".format(
@@ -3301,7 +2616,10 @@ class M365:
                 user_id,
             ),
             show_error=show_error,
+            parse_request_response=False,
         )
+
+        return response is not None
 
     # end method definition
 
@@ -3310,50 +2628,44 @@ class M365:
         user_id: str,
         app_name: str,
         app_installation_id: str | None = None,
-    ) -> dict | None:
+    ) -> bool:
         """Upgrade a MS teams app for a user.
 
-        The call will fail if the user does not already have the app assigned.
-        So this needs to be checked before calling this method.
-
-        See: https://learn.microsoft.com/en-us/graph/api/userteamwork-teamsappinstallation-upgrade?view=graph-rest-1.0&tabs=http
+        The call will fail if the user does not already have the app assigned. So this needs to be checked
+        before calling this method. This can only be done with delegated permissions or with application
+        permissions TeamsAppInstallation.ReadWriteSelfForUser.All / TeamsAppInstallation.ReadWriteForUser.All.
 
         Args:
             user_id (str):
-                The M365 GUID of the user (can also be the M365 email of the user).
+                The ID of the user (can also be the email / user principal name).
             app_name (str):
-                The exact name of the app.
+                The (part of the) name of the app.
             app_installation_id (str | None, optional):
-                The ID of the app installation for the user. This is neither the internal nor
-                external app ID. It is specific for each user and app.
+                The ID of the installation of the app for the user. Defaults to None (determined via app_name).
 
         Returns:
-            dict | None:
-                Response of the MS Graph API call or None if the call fails.
+            bool:
+                True if the app has been upgraded, False otherwise.
 
         """
 
         if not app_installation_id:
-            response = self.get_teams_apps_of_user(
+            apps = self.get_teams_apps_of_user(
                 user_id=user_id,
-                filter_expression="contains(teamsAppDefinition/displayName, '{}')".format(
-                    app_name,
-                ),
+                query=M365TeamsAppInstallationQueryModel(app_display_name_contains=app_name),
             )
-            # Retrieve the installation specific App ID - this is different from the App catalog ID!!
-            app_installation_id = self.get_result_value(response=response, key="id", index=0)
+            app_installation_id = apps[0].id if apps else None
         if not app_installation_id:
             self.logger.error(
                 "M365 Teams app -> '%s' not found for user with ID -> %s. Cannot upgrade app for this user!",
                 app_name,
                 user_id,
             )
-            return None
+            return False
 
         request_url = (
             self.config()["usersUrl"] + "/" + user_id + "/teamwork/installedApps/" + app_installation_id + "/upgrade"
         )
-        request_header = self.request_header()
 
         self.logger.debug(
             "Upgrade M365 Teams app -> '%s' (%s) of M365 user with ID -> %s; calling -> %s",
@@ -3363,17 +2675,20 @@ class M365:
             request_url,
         )
 
-        return self.do_request(
+        response = self.do_request(
             url=request_url,
             method="POST",
-            headers=request_header,
+            headers=self.request_header(),
             timeout=REQUEST_TIMEOUT,
             failure_message="Failed to upgrade M365 Teams app -> '{}' ({}) of M365 user -> {}".format(
                 app_name,
                 app_installation_id,
                 user_id,
             ),
+            parse_request_response=False,
         )
+
+        return response is not None
 
     # end method definition
 
@@ -3382,44 +2697,40 @@ class M365:
         user_id: str,
         app_name: str,
         app_installation_id: str | None = None,
-    ) -> dict | None:
+    ) -> bool:
         """Remove a M365 Teams app from a M365 user.
 
-           See: https://learn.microsoft.com/en-us/graph/api/userteamwork-delete-installedapps?view=graph-rest-1.0&tabs=http
+        See: https://learn.microsoft.com/en-us/graph/api/userteamwork-delete-installedapps
 
         Args:
             user_id (str):
-                The M365 GUID of the user (can also be the M365 email of the user).
+                The ID of the user (can also be the email / user principal name).
             app_name (str):
-                The exact name of the app.
+                The (part of the) name of the app.
             app_installation_id (str | None, optional):
-                The installation ID of the app. Defaults to None.
+                The ID of the installation of the app for the user. Defaults to None (determined via app_name).
 
         Returns:
-            dict | None:
-                Response of the MS Graph API call or None if the call fails.
+            bool:
+                True if the app has been removed, False otherwise.
 
         """
 
         if not app_installation_id:
-            response = self.get_teams_apps_of_user(
+            apps = self.get_teams_apps_of_user(
                 user_id=user_id,
-                filter_expression="contains(teamsAppDefinition/displayName, '{}')".format(
-                    app_name,
-                ),
+                query=M365TeamsAppInstallationQueryModel(app_display_name_contains=app_name),
             )
-            # Retrieve the installation specific App ID - this is different from the App catalog ID!!
-            app_installation_id = self.get_result_value(response=response, key="id", index=0)
+            app_installation_id = apps[0].id if apps else None
         if not app_installation_id:
             self.logger.error(
                 "M365 Teams app -> '%s' not found for user with ID -> %s. Cannot remove app from this user!",
                 app_name,
                 user_id,
             )
-            return None
+            return False
 
         request_url = self.config()["usersUrl"] + "/" + user_id + "/teamwork/installedApps/" + app_installation_id
-        request_header = self.request_header()
 
         self.logger.debug(
             "Remove M365 Teams app -> '%s' (%s) from M365 user with ID -> %s; calling -> %s",
@@ -3429,39 +2740,41 @@ class M365:
             request_url,
         )
 
-        return self.do_request(
+        response = self.do_request(
             url=request_url,
             method="DELETE",
-            headers=request_header,
+            headers=self.request_header(),
             timeout=REQUEST_TIMEOUT,
             failure_message="Failed to remove M365 Teams app -> '{}' ({}) from M365 user -> {}".format(
                 app_name,
                 app_installation_id,
                 user_id,
             ),
+            parse_request_response=False,
         )
+
+        return response is not None
 
     # end method definition
 
-    def assign_teams_app_to_team(self, team_id: str, app_id: str) -> dict | None:
+    def assign_teams_app_to_team(self, team_id: str, app_id: str) -> bool:
         """Assign (add) a MS Teams app to a M365 team.
 
-        Afterwards the app can be added as a Tab in a M365 Teams Channel).
+        Afterwards the app can be added as a tab in a M365 Teams channel.
 
         Args:
             team_id (str):
-                The ID of the Microsoft 365 Team.
+                The ID of the team.
             app_id (str):
-                The ID of the M365 Team App.
+                The ID of the app in the catalog (the internal app ID).
 
         Returns:
-            dict | None:
-                API response or None if the Graph API call fails.
+            bool:
+                True if the app has been assigned, False otherwise.
 
         """
 
         request_url = self.config()["teamsUrl"] + "/" + team_id + "/installedApps"
-        request_header = self.request_header()
 
         post_body = {
             "teamsApp@odata.bind": self.config()["teamsAppsUrl"] + "/" + app_id,
@@ -3475,10 +2788,10 @@ class M365:
             request_url,
         )
 
-        return self.do_request(
+        response = self.do_request(
             url=request_url,
             method="POST",
-            headers=request_header,
+            headers=self.request_header(),
             json_data=post_body,
             timeout=REQUEST_TIMEOUT,
             failure_message="Failed to assign M365 Teams app -> '{}' ({}) to M365 Team -> {}".format(
@@ -3486,46 +2799,45 @@ class M365:
                 app_id,
                 team_id,
             ),
+            parse_request_response=False,
         )
+
+        return response is not None
 
     # end method definition
 
-    def upgrade_teams_app_of_team(self, team_id: str, app_name: str) -> dict | None:
+    def upgrade_teams_app_of_team(self, team_id: str, app_name: str) -> bool:
         """Upgrade a MS teams app for a specific team.
 
-        The call will fail if the team does not already have the app assigned.
-        So this needs to be checked before calling this method.
-
-        THIS IS CURRENTLY NOT WORKING AS EXPECTED.
+        The call will fail if the team does not already have the app assigned. So this needs to be checked
+        before calling this method.
 
         Args:
             team_id (str):
-                The M365 GUID of the team.
+                The ID of the team.
             app_name (str):
-                The exact name of the app.
+                The (part of the) name of the app.
 
         Returns:
-            dict | None:
-                The response of the MS Graph API call or None if the call fails.
+            bool:
+                True if the app has been upgraded, False otherwise.
 
         """
 
-        response = self.get_teams_apps_of_team(
+        apps = self.get_teams_apps_of_team(
             team_id=team_id,
-            filter_expression="contains(teamsAppDefinition/displayName, '{}')".format(app_name),
+            query=M365TeamsAppInstallationQueryModel(app_display_name_contains=app_name),
         )
-        # Retrieve the installation specific App ID - this is different from the App catalog ID!!
-        app_installation_id = self.get_result_value(response=response, key="id", index=0)
+        app_installation_id = apps[0].id if apps else None
         if not app_installation_id:
             self.logger.error(
                 "M365 Teams app -> '%s' not found for M365 Team with ID -> %s. Cannot upgrade app for this team!",
                 app_name,
                 team_id,
             )
-            return None
+            return False
 
         request_url = self.config()["teamsUrl"] + "/" + team_id + "/installedApps/" + app_installation_id + "/upgrade"
-        request_header = self.request_header()
 
         self.logger.debug(
             "Upgrade app -> '%s' (%s) of M365 team with ID -> %s; calling -> %s",
@@ -3535,17 +2847,20 @@ class M365:
             request_url,
         )
 
-        return self.do_request(
+        response = self.do_request(
             url=request_url,
             method="POST",
-            headers=request_header,
+            headers=self.request_header(),
             timeout=REQUEST_TIMEOUT,
             failure_message="Failed to upgrade M365 Teams app -> '{}' ({}) of M365 team with ID -> {}".format(
                 app_name,
                 app_installation_id,
                 team_id,
             ),
+            parse_request_response=False,
         )
+
+        return response is not None
 
     # end method definition
 
@@ -3557,12 +2872,12 @@ class M365:
         tab_name: str,
         app_url: str,
         cs_node_id: int,
-    ) -> dict | None:
+    ) -> M365ChannelTabResponseModel | None:
         """Add tab for Extended ECM app to an M365 Team channel.
 
         Args:
             team_name (str):
-                The name of the M365 Team
+                The name of the M365 Team.
             channel_name (str):
                 The name of the channel.
             app_id (str):
@@ -3575,26 +2890,17 @@ class M365:
                 The node ID of the target workspace or container in Extended ECM.
 
         Returns:
-            dict | None:
-                Return data structure (dictionary) or None if the request fails.
+            M365ChannelTabResponseModel | None:
+                The new tab, or None if the team or channel doesn't exist or the request fails.
 
         """
 
-        response = self.get_team(name=team_name)
-        team_id = self.get_result_value(response=response, key="id", index=0)
-        if not team_id:
+        team = self.get_team(name=team_name)
+        if not team:
             return None
 
-        # Get the channels of the M365 Team:
-        response = self.get_team_channels(name=team_name)
-        if not response or not response["value"] or not response["value"][0]:
-            return None
-
-        # Look the channel by name and then retrieve its ID:
-        channel = next(
-            (item for item in response["value"] if item["displayName"] == channel_name),
-            None,
-        )
+        channels = self.get_team_channels(name=team_name)
+        channel = next((item for item in channels or [] if item.display_name == channel_name), None)
         if not channel:
             self.logger.error(
                 "Cannot find Channel -> '%s' on M365 Team -> '%s'!",
@@ -3602,15 +2908,10 @@ class M365:
                 team_name,
             )
             return None
-        channel_id = channel["id"]
 
-        request_url = self.config()["teamsUrl"] + "/" + str(team_id) + "/channels/" + str(channel_id) + "/tabs"
-
-        request_header = self.request_header()
-
-        # Create tab configuration payload:
+        # Configuration of the tab:
         tab_config = {
-            "teamsApp@odata.bind": f"https://graph.microsoft.com/v1.0/appCatalogs/teamsApps/{app_id}",
+            "teamsApp@odata.bind": self.config()["teamsAppsUrl"] + "/" + app_id,
             "displayName": tab_name,
             "configuration": {
                 "entityId": cs_node_id,  # Unique identifier for the tab
@@ -3620,27 +2921,14 @@ class M365:
             },
         }
 
-        self.logger.debug(
-            "Add Tab -> '%s' with App ID -> %s to Channel -> '%s' of Microsoft 365 Team -> '%s'; calling -> %s",
-            tab_name,
-            app_id,
-            channel_name,
-            team_name,
-            request_url,
-        )
-
-        return self.do_request(
-            url=request_url,
-            method="POST",
-            headers=request_header,
-            json_data=tab_config,
-            timeout=REQUEST_TIMEOUT,
-            failure_message="Failed to add Tab for M365 Team -> '{}' ({}) and Channel -> '{}' ({})".format(
-                team_name,
-                team_id,
-                channel_name,
-                channel_id,
+        return self._get_entity(
+            url=self.config()["teamsUrl"] + "/" + str(team.id) + "/channels/" + str(channel.id) + "/tabs",
+            model=M365ChannelTabResponseModel,
+            label="Tab -> '{}' (app -> {}) for Team -> '{}' ({}) and Channel -> '{}' ({})".format(
+                tab_name, app_id, team_name, team.id, channel_name, channel.id
             ),
+            method="POST",
+            json_data=tab_config,
         )
 
     # end method definition
@@ -3652,7 +2940,7 @@ class M365:
         tab_name: str,
         app_url: str,
         cs_node_id: int,
-    ) -> dict | None:
+    ) -> bool:
         """Update an existing tab for Extended ECM app in an M365 Team channel.
 
         Args:
@@ -3668,64 +2956,43 @@ class M365:
                 The node ID of the target workspace or container in Content Server.
 
         Returns:
-            dict | None:
-                Return data structure (dictionary) or None if the request fails.
+            bool:
+                True if the tab has been updated, False otherwise.
 
         """
 
-        response = self.get_team(name=team_name)
-        team_id = self.get_result_value(response=response, key="id", index=0)
-        if not team_id:
-            return None
+        team = self.get_team(name=team_name)
+        if not team:
+            return False
 
-        # Get the channels of the M365 Team:
-        response = self.get_team_channels(name=team_name)
-        if not response or not response["value"] or not response["value"][0]:
-            return None
-
-        # Look the channel by name and then retrieve its ID:
-        channel = next(
-            (item for item in response["value"] if item["displayName"] == channel_name),
-            None,
-        )
+        channels = self.get_team_channels(name=team_name)
+        channel = next((item for item in channels or [] if item.display_name == channel_name), None)
         if not channel:
             self.logger.error(
                 "Cannot find Channel -> '%s' for M365 Team -> '%s'!",
                 channel_name,
                 team_name,
             )
-            return None
-        channel_id = channel["id"]
+            return False
 
-        # Get the tabs of the M365 Team channel:
-        response = self.get_team_channel_tabs(team_name=team_name, channel_name=channel_name)
-        if not response or not response["value"] or not response["value"][0]:
-            return None
-
-        # Look the tab by name and then retrieve its ID:
-        tab = next(
-            (item for item in response["value"] if item["displayName"] == tab_name),
-            None,
-        )
+        tabs = self.get_team_channel_tabs(team_name=team_name, channel_name=channel_name)
+        tab = next((item for item in tabs or [] if item.display_name == tab_name), None)
         if not tab:
             self.logger.error(
                 "Cannot find Tab -> '%s' on M365 Team -> '%s' (%s) and Channel -> '%s' (%s)!",
                 tab_name,
                 team_name,
-                team_id,
+                team.id,
                 channel_name,
-                channel_id,
+                channel.id,
             )
-            return None
-        tab_id = tab["id"]
+            return False
 
         request_url = (
-            self.config()["teamsUrl"] + "/" + str(team_id) + "/channels/" + str(channel_id) + "/tabs/" + str(tab_id)
+            self.config()["teamsUrl"] + "/" + str(team.id) + "/channels/" + str(channel.id) + "/tabs/" + str(tab.id)
         )
 
-        request_header = self.request_header()
-
-        # Create tab configuration payload:
+        # Configuration of the tab:
         tab_config = {
             "configuration": {
                 "entityId": cs_node_id,  # Unique identifier for the tab
@@ -3738,30 +3005,33 @@ class M365:
         self.logger.debug(
             "Update Tab -> '%s' (%s) of Channel -> '%s' (%s) for Microsoft 365 Teams -> '%s' (%s) with configuration -> %s; calling -> %s",
             tab_name,
-            tab_id,
+            tab.id,
             channel_name,
-            channel_id,
+            channel.id,
             team_name,
-            team_id,
+            team.id,
             str(tab_config),
             request_url,
         )
 
-        return self.do_request(
+        response = self.do_request(
             url=request_url,
             method="PATCH",
-            headers=request_header,
+            headers=self.request_header(),
             json_data=tab_config,
             timeout=REQUEST_TIMEOUT,
             failure_message="Failed to update Tab -> '{}' ({}) for M365 Team -> '{}' ({}) and Channel -> '{}' ({})".format(
                 tab_name,
-                tab_id,
+                tab.id,
                 team_name,
-                team_id,
+                team.id,
                 channel_name,
-                channel_id,
+                channel.id,
             ),
+            parse_request_response=False,
         )
+
+        return response is not None
 
     # end method definition
 
@@ -3771,7 +3041,7 @@ class M365:
         channel_name: str,
         tab_name: str,
     ) -> bool:
-        """Delete an existing tab for Extended ECM app from an M365 Team channel.
+        """Delete the tabs with a name from an M365 Team channel.
 
         Args:
             team_name (str):
@@ -3783,25 +3053,16 @@ class M365:
 
         Returns:
             bool:
-                True = success, False = Error.
+                True if all tabs with this name have been deleted, False otherwise.
 
         """
 
-        response = self.get_team(name=team_name)
-        team_id = self.get_result_value(response=response, key="id", index=0)
-        if not team_id:
+        team = self.get_team(name=team_name)
+        if not team:
             return False
 
-        # Get the channels of the M365 Team:
-        response = self.get_team_channels(team_name)
-        if not response or not response["value"] or not response["value"][0]:
-            return False
-
-        # Look the channel by name and then retrieve its ID:
-        channel = next(
-            (item for item in response["value"] if item["displayName"] == channel_name),
-            None,
-        )
+        channels = self.get_team_channels(name=team_name)
+        channel = next((item for item in channels or [] if item.display_name == channel_name), None)
         if not channel:
             self.logger.error(
                 "Cannot find Channel -> '%s' for M365 Team -> '%s'!",
@@ -3809,67 +3070,53 @@ class M365:
                 team_name,
             )
             return False
-        channel_id = channel["id"]
 
-        # Get the tabs of the M365 Team channel:
-        response = self.get_team_channel_tabs(team_name=team_name, channel_name=channel_name)
-        if not response or not response["value"] or not response["value"][0]:
-            return False
-
-        # Lookup the tabs by name and then retrieve their IDs (in worst case it can
-        # be multiple tabs / apps with same name if former cleanups did not work):
-        tab_list = [item for item in response["value"] if item["displayName"] == tab_name]
+        tabs = self.get_team_channel_tabs(team_name=team_name, channel_name=channel_name)
+        tab_list = [item for item in tabs or [] if item.display_name == tab_name]
         if not tab_list:
             self.logger.error(
                 "Cannot find Tab -> '%s' on M365 Team -> '%s' (%s) and Channel -> '%s' (%s)!",
                 tab_name,
                 team_name,
-                team_id,
+                team.id,
                 channel_name,
-                channel_id,
+                channel.id,
             )
             return False
 
         for tab in tab_list:
-            tab_id = tab["id"]
-
             request_url = (
-                self.config()["teamsUrl"] + "/" + str(team_id) + "/channels/" + str(channel_id) + "/tabs/" + str(tab_id)
+                self.config()["teamsUrl"] + "/" + str(team.id) + "/channels/" + str(channel.id) + "/tabs/" + str(tab.id)
             )
-
-            request_header = self.request_header()
 
             self.logger.debug(
                 "Delete Tab -> '%s' (%s) from Channel -> '%s' (%s) of Microsoft 365 Teams -> '%s' (%s); calling -> %s",
                 tab_name,
-                tab_id,
+                tab.id,
                 channel_name,
-                channel_id,
+                channel.id,
                 team_name,
-                team_id,
+                team.id,
                 request_url,
             )
 
             response = self.do_request(
                 url=request_url,
                 method="DELETE",
-                headers=request_header,
+                headers=self.request_header(),
                 timeout=REQUEST_TIMEOUT,
                 failure_message="Failed to delete Tab -> '{}' ({}) for M365 Team -> '{}' ({}) and Channel -> '{}' ({})".format(
                     tab_name,
-                    tab_id,
+                    tab.id,
                     team_name,
-                    team_id,
+                    team.id,
                     channel_name,
-                    channel_id,
+                    channel.id,
                 ),
                 parse_request_response=False,
             )
-
-            if response and response.ok:
-                break
-            return False
-        # end for tab in tab_list
+            if response is None:
+                return False
 
         return True
 
@@ -4600,7 +3847,7 @@ class M365:
         # Determine the M365 user for the current user by
         # the email address:
         m365_user = self.get_user(user_email=user_email)
-        m365_user_id = self.get_result_value(response=m365_user, key="id")
+        m365_user_id = m365_user.id if m365_user else None
         if not m365_user_id:
             self.logger.warning("Cannot find M365 user -> %s", user_email)
             return False
@@ -4831,541 +4078,218 @@ class M365:
 
     # end method definition
 
-    def get_sharepoint_sites(
-        self,
-        search: str | None = None,
-        filter_expression: str | None = None,
-        select: str | None = None,
-        limit: int = 50,
-        next_page_url: str | None = None,
-    ) -> dict | None:
-        """Retrieve a list of SharePoint sites.
-
-        Args:
-            search (str, optional):
-                A string to search for to filter the results. Default is None = no filtering.
-            filter_expression (str | None, optional):
-                Filter string to filter the results. Default is None = no filtering.
-            select (str | None, optional):
-                Fields to select. Make sure that all fields are selected that are used in filters.
-                Otherwise you will get no results.
-            limit (int, optional):
-                The maximum number of sites to return in one call.
-                Default is set to 50.
-            next_page_url (str | None, optional):
-                The MS Graph URL to retrieve the next page of SharePoint sites (pagination).
-                This is used for the iterator get_sharepoint_sites_iterator() below.
-
-        Returns:
-            dict | None:
-                A list of SharePoint sites embedded in a "value" key in the dictionary.
-
-        Example response:
-        {
-            '@odata.context': 'https://graph.microsoft.com/beta/$metadata#sites',
-            '@odata.nextLink': 'https://graph.microsoft.com/beta/sites?$top=50&$skiptoken=UGFnZWQ9VFJVRSZwX1RpbWVEZWxldGVkPSZwX0lEPTE5MDM4',
-            'value': [
-                {
-                    'createdDateTime': '2025-02-11T12:11:49Z',
-                    'id': 'ideatedev-my.sharepoint.com,eeed2961-91ba-46c1-abc2-159f0277130f,5aa8a98d-659d-4a52-8701-6b9a728092d8',
-                    'name': 'Diane Conner',
-                    'webUrl': 'https://ideatedev-my.sharepoint.com/personal/dconner_dev_idea-te_eimdemo_com',
-                    'displayName': 'Diane Conner',
-                    'isPersonalSite': True,
-                    'siteCollection': {
-                        'hostname': 'ideatedev-my.sharepoint.com'
-                    },
-                    'root': {}
-                },
-                {
-                    'createdDateTime': '2025-02-06T07:44:44Z',
-                    'id': 'ideatedev.sharepoint.com,570e67bc-1e69-4a62-89ea-994be9642b93,a1462b54-26f9-4a24-9660-2bc7859ce9af',
-                    'name': 'SG325B - SEMI325B,ECM,PD,ExternalProcurement',
-                    'webUrl': 'https://ideatedev.sharepoint.com/sites/SG325B-SEMI325BECMPDExternalProcurement698',
-                    'displayName': 'SG325B - SEMI325B,ECM,PD,ExternalProcurement',
-                    'isPersonalSite': False,
-                    'siteCollection': {
-                        'hostname': 'ideatedev.sharepoint.com'
-                    },
-                    'root': {}
-                },
-                ...
-            ]
-        ]
-
-        """
-
-        if not next_page_url:
-            query = {}
-            if select:
-                query["$select"] = select
-            if filter_expression:
-                query["$filter"] = filter_expression
-            if search:
-                query["search"] = search
-            if limit:
-                query["$top"] = limit
-
-            encoded_query = "?" + urllib.parse.urlencode(query, doseq=True) if query else ""
-            request_url = self.config()["sitesUrl"] + encoded_query
-        else:
-            request_url = next_page_url
-        request_header = self.request_header()
-
-        response = self.do_request(
-            url=request_url,
-            method="GET",
-            headers=request_header,
-            timeout=REQUEST_TIMEOUT,
-            failure_message="Cannot get SharePoint sites",
-        )
-
-        return response
-
-    # end method definition
-
-    def get_sharepoint_root_sites(self) -> dict | None:
-        """Get all SharePoint root sites.
-
-        Returns:
-            dict | None:
-                Dictionary that includes a list of root sites in the "value" key.
-
-        """
-
-        response = self.get_sharepoint_sites(
-            select="siteCollection,webUrl",
-            filter_expression="siteCollection/root ne null",
-        )
-
-        return response
-
-    # end method definition
-
-    def get_sharepoint_sites_iterator(
-        self,
-        search: str | None = None,
-        filter_expression: str | None = None,
-        select: str | None = None,
-        limit: int = 50,
-    ) -> iter:
-        """Get an iterator object that can be used to traverse all SharePoint sites matching the filter.
-
-        Returning a generator avoids loading a large number of nodes into memory at once. Instead you
-        can iterate over the potential large list of SharePoint sites.
+    def iter_sharepoint_sites(
+        self, query: M365SiteQueryModel | None = None
+    ) -> M365ODataIterator[M365SiteResponseModel]:
+        """Iterate over the SharePoint sites that match a query - read page by page.
 
         Example:
-            sites = m365_object.get_sharepoint_sites_iterator(limit=10)
-            for site in sites:
-                logger.info("Traversing SharePoint site -> '%s'...", site.get("name", "<undefined name>"))
+            >>> for site in m365.iter_sharepoint_sites(query=M365SiteQueryModel(search="Sales")):
+            ...     print(site.display_name, site.web_url)
 
         Args:
-            search (str | None, optional):
-                A string to search for to filter the results. Default is None = no filtering.
-            filter_expression (str | None, optional):
-                Filter string to filter the results. Default is None = no filtering.
-            select (str | None, optional):
-                Fields to select. Make sure that all fields are selected that are used in filters.
-                Otherwise you will get no results.
-            limit (int, optional):
-                The maximum number of sites to return in one call.
-                Default is set to 50.
+            query (M365SiteQueryModel | None, optional):
+                The search term, root_sites_only, properties and limit. Defaults to None (all sites).
 
         Returns:
-            iter:
-                A generator yielding one SharePoint site per iteration.
-                If the REST API fails, returns no value.
+            M365ODataIterator[M365SiteResponseModel]:
+                The sites (see M365ODataIterator.failed for errors).
 
         """
 
-        next_page_url = None
-
-        while True:
-            response = self.get_sharepoint_sites(
-                search=search,
-                filter_expression=filter_expression,
-                select=select,
-                limit=limit,
-                next_page_url=next_page_url,
-            )
-            if not response or "value" not in response:
-                # Don't return None! Plain return is what we need for iterators.
-                # Natural Termination: If the generator does not yield, it behaves
-                # like an empty iterable when used in a loop or converted to a list:
-                return
-
-            # Yield sites one at a time:
-            yield from response["value"]
-
-            # See if we have an additional result page.
-            # If not terminate the iterator and return
-            # no value.
-            next_page_url = response.get("@odata.nextLink", None)
-            if not next_page_url:
-                # Don't return None! Plain return is what we need for iterators.
-                # Natural Termination: If the generator does not yield, it behaves
-                # like an empty iterable when used in a loop or converted to a list:
-                return
+        return self._iter_collection(
+            url=self.config()["sitesUrl"],
+            model=M365SiteResponseModel,
+            query=query or M365SiteQueryModel(),
+            label="SharePoint sites",
+        )
 
     # end method definition
 
-    def get_sharepoint_site(self, site_id: str) -> dict | None:
-        """Retrieve a SharePoint site by its ID.
+    def get_sharepoint_sites(self, query: M365SiteQueryModel | None = None) -> list[M365SiteResponseModel] | None:
+        """Get the SharePoint sites that match a query.
+
+        Args:
+            query (M365SiteQueryModel | None, optional):
+                The search term, root_sites_only, properties and limit. Defaults to None (all sites).
+
+        Returns:
+            list[M365SiteResponseModel] | None:
+                The sites, or None if the request fails.
+
+        """
+
+        sites = self.iter_sharepoint_sites(query=query)
+        result = list(sites)
+
+        return None if sites.failed else result
+
+    # end method definition
+
+    def get_sharepoint_root_sites(self) -> list[M365SiteResponseModel] | None:
+        """Get the root sites of all SharePoint site collections.
+
+        Returns:
+            list[M365SiteResponseModel] | None:
+                The root sites (with site_collection and web_url), or None if the request fails.
+
+        """
+
+        return self.get_sharepoint_sites(
+            query=M365SiteQueryModel(root_sites_only=True, select=["id", "siteCollection", "webUrl"]),
+        )
+
+    # end method definition
+
+    def get_sharepoint_site(self, site_id: str) -> M365SiteResponseModel | None:
+        """Get a SharePoint site by its ID.
 
         Args:
             site_id (str):
-                The ID of the SharePoint site to retrieve.
+                The ID of the site: '<host name>,<site collection ID>,<web ID>'.
 
         Returns:
-            dict | None:
-                The data of the SharePoint site.
-
-        Example:
-        {
-            '@odata.context': 'https://graph.microsoft.com/beta/$metadata#sites/$entity',
-            'createdDateTime': '2025-02-06T07:41:53.41Z',
-            'description': '',
-            'id': 'ideatedev.sharepoint.com,9b203cbe-27ca-45b2-944a-663cc99e5e8f,a1462b54-26f9-4a24-9660-2bc7859ce9af',
-            'lastModifiedDateTime': '2025-02-10T20:37:11Z',
-            'name': 'TG11-Trad.Good11PDReg.Trading795',
-            'webUrl': 'https://ideatedev.sharepoint.com/sites/TG11-Trad.Good11PDReg.Trading795',
-            'displayName': 'TG11 - Trad.Good 11,PD,Reg.Trading',
-            'root': {},
-            'siteCollection': {
-                'hostname': 'ideatedev.sharepoint.com'
-            }
-        }
+            M365SiteResponseModel | None:
+                The site, or None if it doesn't exist or the request fails.
 
         """
 
-        request_url = self.config()["sitesUrl"] + "/" + site_id
-
-        request_header = self.request_header()
-
-        response = self.do_request(
-            url=request_url,
-            method="GET",
-            headers=request_header,
-            timeout=REQUEST_TIMEOUT,
-            failure_message="Cannot get SharePoint site with ID -> '{}'".format(site_id),
+        return self._get_entity(
+            url=self.config()["sitesUrl"] + "/" + site_id,
+            model=M365SiteResponseModel,
+            label="SharePoint site with ID -> '{}'".format(site_id),
         )
-
-        return response
 
     # end method definition
 
-    def get_sharepoint_site_by_name(self, site_name: str) -> dict | None:
-        """Retrieve a SharePoint site by its name.
+    def get_sharepoint_site_by_name(self, site_name: str) -> M365SiteResponseModel | None:
+        """Get a SharePoint site by its name (title).
 
         Args:
             site_name (str):
-                The name of the SharePoint site to retrieve.
+                The title (display name) of the site.
 
         Returns:
-            dict | None:
-                The data of the SharePoint site.
-
-        Example:
-        {
-            '@odata.context': 'https://graph.microsoft.com/beta/$metadata#sites/$entity',
-            'createdDateTime': '2025-02-06T07:41:53.41Z',
-            'description': '',
-            'id': 'ideatedev.sharepoint.com,9b203cbe-27ca-45b2-944a-663cc99e5e8f,a1462b54-26f9-4a24-9660-2bc7859ce9af',
-            'lastModifiedDateTime': '2025-02-10T20:37:11Z',
-            'name': 'TG11-Trad.Good11PDReg.Trading795',
-            'webUrl': 'https://ideatedev.sharepoint.com/sites/TG11-Trad.Good11PDReg.Trading795',
-            'displayName': 'TG11 - Trad.Good 11,PD,Reg.Trading',
-            'root': {},
-            'siteCollection': {
-                'hostname': 'ideatedev.sharepoint.com'
-            }
-        }
+            M365SiteResponseModel | None:
+                The site with exactly this title, or None if there is none or the request fails.
 
         """
 
-        request_url = self.config()["sitesUrl"] + "?search={}".format(site_name)
+        sites = self.get_sharepoint_sites(query=M365SiteQueryModel(search=site_name))
 
-        request_header = self.request_header()
-
-        response = self.do_request(
-            url=request_url,
-            method="GET",
-            headers=request_header,
-            timeout=REQUEST_TIMEOUT,
-            failure_message="Cannot get SharePoint site -> '{}'".format(site_name),
-        )
-
-        # As we lookup the site by search we could have multiple results.
-        # The Graph API does not do an exact match. So we check the results
-        # for an exact match:
-        if response:
-            results = response.get("value", [])
-            for result in results:
-                if result["displayName"] == site_name:
-                    return result
-
-        return None
+        return next((site for site in sites or [] if site.display_name == site_name), None)
 
     # end method definition
 
-    def get_sharepoint_site_for_group(self, group_id: str) -> dict:
-        """Retrieve a SharePoint site for a M365 group.
+    def get_sharepoint_site_for_group(self, group_id: str) -> M365SiteResponseModel | None:
+        """Get the SharePoint (team) site of a M365 group.
 
         Args:
             group_id (str):
-                The ID of the M365 group the site should be retrieved for.
+                The ID of the group.
 
         Returns:
-            dict:
-                The data of the SharePoint site.
-
-        Example:
-        {
-            '@odata.context': 'https://graph.microsoft.com/beta/$metadata#sites/$entity',
-            'createdDateTime': '2025-02-06T07:41:53.41Z',
-            'description': '',
-            'id': 'ideatedev.sharepoint.com,9b203cbe-27ca-45b2-944a-663cc99e5e8f,a1462b54-26f9-4a24-9660-2bc7859ce9af',
-            'lastModifiedDateTime': '2025-02-10T20:37:11Z',
-            'name': 'TG11-Trad.Good11PDReg.Trading795',
-            'webUrl': 'https://ideatedev.sharepoint.com/sites/TG11-Trad.Good11PDReg.Trading795',
-            'displayName': 'TG11 - Trad.Good 11,PD,Reg.Trading',
-            'root': {},
-            'siteCollection': {
-                'hostname': 'ideatedev.sharepoint.com'
-            }
-        }
+            M365SiteResponseModel | None:
+                The site, or None if the group has no site or the request fails.
 
         """
 
-        request_url = self.config()["groupsUrl"] + "/" + group_id + "/sites/root"
-        request_header = self.request_header()
-
-        response = self.do_request(
-            url=request_url,
-            method="GET",
-            headers=request_header,
-            timeout=REQUEST_TIMEOUT,
-            failure_message="Cannot get SharePoint site for group with ID -> '{}'".format(group_id),
-        )
-
-        return response
-
-    # end method definition
-
-    def get_sharepoint_site_drive(self, site_id: str) -> dict | None:
-        """Get the default document library drive of a SharePoint site.
-
-        This returns the drive resource for the site's default document
-        library. The returned drive ID can then be used with the drive item
-        methods (``get_drive_items()``, ``upload_drive_item()``, etc.) to
-        manage files and folders in the site's document library.
-
-        Args:
-            site_id (str):
-                The ID of the SharePoint site.
-
-        Returns:
-            dict | None:
-                The drive resource data or None if the request fails.
-
-        Example:
-            {
-                'id': 'b!ISJs1WRro0y0EWgkUYcktDa0mE8zSlFEqFzqRn70Zwp1CEtDEBZgQICPkRbil_5Z',
-                'driveType': 'documentLibrary',
-                'name': 'Documents',
-                'webUrl': 'https://contoso.sharepoint.com/sites/MySite/Shared Documents',
-                'owner': {
-                    'group': {
-                        'displayName': 'MySite Owners',
-                        'id': '...'
-                    }
-                },
-                'quota': {
-                    'total': 27487790694400,
-                    'used': 1048576,
-                    'remaining': 27487789645824
-                }
-            }
-
-            Usage with drive item methods:
-
-                site = m365.get_sharepoint_site_by_name("MySite")
-                site_id = site["id"]
-                drive = m365.get_sharepoint_site_drive(site_id=site_id)
-                drive_id = drive["id"]
-                items = m365.get_drive_items(drive_id=drive_id)
-
-        """
-
-        request_url = self.config()["sitesUrl"] + "/" + site_id + "/drive"
-        request_header = self.request_header()
-
-        self.logger.debug(
-            "Get drive for SharePoint site with ID -> %s; calling -> %s",
-            site_id,
-            request_url,
-        )
-
-        return self.do_request(
-            url=request_url,
-            method="GET",
-            headers=request_header,
-            timeout=REQUEST_TIMEOUT,
-            failure_message="Cannot get drive for SharePoint site with ID -> '{}'".format(site_id),
+        return self._get_entity(
+            url=self.config()["groupsUrl"] + "/" + group_id + "/sites/root",
+            model=M365SiteResponseModel,
+            label="SharePoint site for group with ID -> '{}'".format(group_id),
         )
 
     # end method definition
 
-    def get_sharepoint_pages(self, site_id: str) -> dict:
-        """Retrieve a list of SharePoint site pages accessible to the authenticated user.
+    def get_sharepoint_site_drive(self, site_id: str) -> M365DriveResponseModel | None:
+        """Get the default document library (drive) of a SharePoint site.
 
         Args:
             site_id (str):
-                The ID of the SharePoint site the pages should be retrieved for.
+                The ID of the site.
 
         Returns:
-            dict:
-                A dictionary including the list of SharePoint pages for a given site.
-                The actual list is included inside the "value" key of the dictionary.
-
-        Example:
-        {
-            '@odata.context': "https://graph.microsoft.com/beta/$metadata#sites('ideatedev.sharepoint.com%2C61c0f9cb-39d3-4c04-b60c-31576954a2ab%2Ca678aeab-68ac-46a1-bd95-28020c12de26')/pages",
-            'value': [
-                {
-                    '@odata.type': '#microsoft.graph.sitePage',
-                    '@odata.etag': '"{A546CE61-21E6-431D-B2CD-67D1F722BE5F},4"',
-                    'createdDateTime': '2025-01-26T00:03:24Z',
-                    'eTag': '"{A546CE61-21E6-431D-B2CD-67D1F722BE5F},4"',
-                    'id': 'a546ce61-21e6-431d-b2cd-67d1f722be5f',
-                    'lastModifiedDateTime': '2025-01-26T00:03:24Z',
-                    'name': 'Home.aspx',
-                    'webUrl': 'https://ideatedev.sharepoint.com/sites/TG11-Trad.Good11PDReg.Trading795/SitePages/Home.aspx',
-                    'title': 'Home',
-                    'pageLayout': 'home',
-                    'promotionKind': 'page',
-                    'showComments': False,
-                    'showRecommendedPages': False,
-                    'contentType': {
-                        'id': '0x0101009D1CB255DA76424F860D91F20E6C411800813863BBF9FE6A408AE59965D98FE3DA',
-                        'name': 'Site Page'
-                    },
-                    'createdBy': {'user': {'displayName': 'System Account'}},
-                    'lastModifiedBy': {'user': {'displayName': 'Terrarium Admin', 'email': 'admin@dev.idea-te.eimdemo.com'}},
-                    'parentReference': {'siteId': '61c0f9cb-39d3-4c04-b60c-31576954a2ab'},
-                    'publishingState': {'level': 'published', 'versionId': '4.0'},
-                    'reactions': {}
-                },
-                ...
-            ]
-        }
+            M365DriveResponseModel | None:
+                The drive, or None if the request fails.
 
         """
 
-        request_url = self.config()["sitesUrl"] + "/" + str(site_id) + "/pages"
-
-        request_header = self.request_header()
-
-        response = self.do_request(
-            url=request_url,
-            method="GET",
-            headers=request_header,
-            timeout=REQUEST_TIMEOUT,
-            failure_message="Cannot get pages of SharePoint site with ID -> '{}'".format(site_id),
+        return self._get_entity(
+            url=self.config()["sitesUrl"] + "/" + site_id + "/drive",
+            model=M365DriveResponseModel,
+            label="drive for SharePoint site with ID -> '{}'".format(site_id),
         )
-
-        return response
 
     # end method definition
 
-    def get_sharepoint_page(self, site_id: str, page_id: str) -> dict | None:
-        """Retrieve a page of a SharePoint site accessible to the authenticated user.
+    def get_sharepoint_pages(self, site_id: str) -> list[M365SitePageResponseModel] | None:
+        """Get the pages of a SharePoint site.
 
         Args:
             site_id (str):
-                The ID of the SharePoint site the page should be retrieved from.
+                The ID of the site.
+
+        Returns:
+            list[M365SitePageResponseModel] | None:
+                The pages, or None if the request fails.
+
+        """
+
+        pages = self._iter_collection(
+            url=self.config()["sitesUrl"] + "/" + str(site_id) + "/pages",
+            model=M365SitePageResponseModel,
+            query=M365QueryModel(),
+            label="pages of SharePoint site with ID -> '{}'".format(site_id),
+        )
+        result = list(pages)
+
+        return None if pages.failed else result
+
+    # end method definition
+
+    def get_sharepoint_page(self, site_id: str, page_id: str) -> M365SitePageResponseModel | None:
+        """Get a page of a SharePoint site.
+
+        Args:
+            site_id (str):
+                The ID of the site.
             page_id (str):
-                The ID of the page to be retrieved.
+                The ID of the page.
 
         Returns:
-            dict | None:
-                A SharePoint site page.
-
-        Example:
-        {
-            '@odata.context': "https://graph.microsoft.com/beta/$metadata#sites('ideatedev.sharepoint.com%2C9b203cbe-27ca-45b2-944a-663cc99e5e8f%2Ca1462b54-26f9-4a24-9660-2bc7859ce9af')/pages/$entity",
-            '@odata.type': '#microsoft.graph.sitePage',
-            '@odata.etag': '"{A546CE61-21E6-431D-B2CD-67D1F722BE5F},4"',
-            'createdDateTime': '2025-01-26T00:03:24Z',
-            'eTag': '"{A546CE61-21E6-431D-B2CD-67D1F722BE5F},4"',
-            'id': 'a546ce61-21e6-431d-b2cd-67d1f722be5f',
-            'lastModifiedDateTime': '2025-01-26T00:03:24Z',
-            'name': 'Home.aspx',
-            'webUrl': 'https://ideatedev.sharepoint.com/sites/TG11-Trad.Good11PDReg.Trading795/SitePages/Home.aspx',
-            'title': 'Home',
-            'pageLayout': 'home',
-            'promotionKind': 'page',
-            'showComments': False,
-            'showRecommendedPages': False,
-            'contentType': {
-                'id': '0x0101009D1CB255DA76424F860D91F20E6C4118003CD261A156017A45BA0F28B5923AE8F6',
-                'name': 'Site Page'
-            },
-            'createdBy': {
-                'user': {...}
-            },
-            'lastModifiedBy': {
-                'user': {...}
-            },
-            'parentReference': {
-                'siteId': '9b203cbe-27ca-45b2-944a-663cc99e5e8f'
-            },
-            'publishingState': {
-                'level': 'published',
-                'versionId': '1.0'
-            },
-            'reactions': {}
-        }
+            M365SitePageResponseModel | None:
+                The page, or None if it doesn't exist or the request fails.
 
         """
 
-        request_url = self.config()["sitesUrl"] + "/" + site_id + "/pages/" + page_id
-
-        request_header = self.request_header()
-
-        response = self.do_request(
-            url=request_url,
-            method="GET",
-            headers=request_header,
-            timeout=REQUEST_TIMEOUT,
-            failure_message="Cannot get SharePoint page -> '{}' for site -> '{}'".format(page_id, site_id),
+        return self._get_entity(
+            url=self.config()["sitesUrl"] + "/" + site_id + "/pages/" + page_id,
+            model=M365SitePageResponseModel,
+            label="SharePoint page -> '{}' for site -> '{}'".format(page_id, site_id),
         )
-
-        return response
 
     # end method definition
 
-    def add_sharepoint_page(self, site_id: str, page_name: str, publish: bool = True) -> dict:
-        """Add a new SharePoint site page using Microsoft Graph API.
+    def add_sharepoint_page(
+        self, site_id: str, page_name: str, publish: bool = True
+    ) -> M365SitePageResponseModel | None:
+        """Add a new page to a SharePoint site.
 
         Args:
             site_id (str):
-                The ID of the SharePoint site the page should be created on.
+                The ID of the site.
             page_name (str):
-                The name/title of the new page.
+                The name (title) of the page - the file name is the name with ".aspx".
             publish (bool, optional):
-                If True, the page is immediately published. Defaults to True.
+                Whether the page should be published. Defaults to True.
 
         Returns:
-            dict:
-                Details of the created SharePoint page or an error response.
+            M365SitePageResponseModel | None:
+                The new page, or None if the request fails.
 
         """
 
-        request_url = self.config()["sitesUrl"] + "/" + site_id + "/pages"
-        request_header = self.request_header()
-
-        # Page payload for a basic site page
         payload = {
             "@odata.type": "#microsoft.graph.sitePage",
             "name": page_name + ".aspx",
@@ -5375,24 +4299,19 @@ class M365:
             },
         }
 
-        response = self.do_request(
-            url=request_url,
+        page = self._get_entity(
+            url=self.config()["sitesUrl"] + "/" + site_id + "/pages",
+            model=M365SitePageResponseModel,
+            label="SharePoint page -> '{}' in SharePoint site -> '{}'".format(page_name, site_id),
             method="POST",
-            headers=request_header,
             json_data=payload,
-            timeout=REQUEST_TIMEOUT,
-            failure_message="Failed to create SharePoint page -> '{}' in SharePoint site -> '{}'".format(
-                page_name,
-                site_id,
-            ),
         )
 
-        # Check if the page should be directly published:
-        if response and publish:
-            page_id = self.get_result_value(response=response, key="id")
-            self.publish_sharepoint_page(site_id=site_id, page_id=page_id)
+        # Publish the page if requested:
+        if page and page.id and publish:
+            self.publish_sharepoint_page(site_id=site_id, page_id=page.id)
 
-        return response
+        return page
 
     # end method definition
 
@@ -5438,48 +4357,81 @@ class M365:
         site_id: str,
         page_id: str,
         section_type: str = "horizontalSections",
-        section_id: str | int | None = None,
         show_error: bool = True,
-    ) -> dict:
-        """Retrieve all sections of a SharePoint site page.
+    ) -> list[M365PageSectionResponseModel] | None:
+        """Get the sections of a SharePoint page.
 
         Args:
             site_id (str):
-                The ID of the SharePoint site.
+                The ID of the site.
             page_id (str):
-                The ID of the SharePoint page containing the sections.
+                The ID of the page.
             section_type (str, optional):
-                "horizontalSections" (note the plural!)
-                "verticalSection" (note the singular!)
-            section_id (str | int | None):
-                The ID of the section. Only relevant for horizontal sections.
-                Simple values like 1,2,3...
-                Should be None for vertical section.
+                "horizontalSections" (note the plural!) or "verticalSection" (note the singular - a page has at
+                most one vertical section). Defaults to "horizontalSections".
             show_error (bool, optional):
-                Whether or not an error should be displayed if the
-                section is not found.
+                Whether an error should be logged if the request fails. Defaults to True.
 
         Returns:
-            dict:
-                A dictionary including the list of SharePoint sections for a given page.
-                The actual list is included inside the "value" key of the dictionary.
+            list[M365PageSectionResponseModel] | None:
+                The sections (an empty list if the page has no vertical section), or None if the request of the
+                horizontal sections fails.
 
-        Example:
-        {
-            '@odata.context': "https://graph.microsoft.com/beta/$metadata#sites('ideatedev.sharepoint.com%2C61c0f9cb-39d3-4c04-b60c-31576954a2ab%2Ca678aeab-68ac-46a1-bd95-28020c12de26')/pages('ac7675ee-8891-43b9-b1b2-2d2ced8eb17e')/microsoft.graph.sitePage/canvasLayout/horizontalSections",
-            'value': [
-                {
-                    'layout': 'fullWidth',
-                    'id': '1',
-                    'emphasis': 'none'
-                },
-                {
-                    'layout': 'twoColumns',
-                    'id': '2',
-                    'emphasis': 'none'
-                }
-            ]
-        }
+        """
+
+        request_url = (
+            self.config()["sitesUrl"] + "/" + site_id + "/pages/" + page_id + "/microsoft.graph.sitePage/canvasLayout/"
+        )
+
+        if section_type != "horizontalSections":
+            # The vertical section is a single entity:
+            section = self._get_entity(
+                url=request_url + section_type,
+                model=M365PageSectionResponseModel,
+                label="vertical section of SharePoint page -> '{}' of site -> '{}'".format(page_id, site_id),
+                show_error=show_error,
+            )
+            return [section] if section else []
+
+        sections = self._iter_collection(
+            url=request_url + section_type,
+            model=M365PageSectionResponseModel,
+            query=M365QueryModel(),
+            label="sections of SharePoint page -> '{}' of site -> '{}'".format(page_id, site_id),
+            show_error=show_error,
+        )
+        result = list(sections)
+
+        return None if sections.failed else result
+
+    # end method definition
+
+    def get_sharepoint_section(
+        self,
+        site_id: str,
+        page_id: str,
+        section_type: str = "horizontalSections",
+        section_id: int | str = 1,
+        show_error: bool = True,
+    ) -> M365PageSectionResponseModel | None:
+        """Get a section of a SharePoint page.
+
+        Args:
+            site_id (str):
+                The ID of the site.
+            page_id (str):
+                The ID of the page.
+            section_type (str, optional):
+                "horizontalSections" (note the plural!) or "verticalSection" (note the singular!).
+                Defaults to "horizontalSections".
+            section_id (int | str, optional):
+                The ID of the section (1, 2, 3, ...). Only relevant for horizontal sections. Defaults to 1.
+            show_error (bool, optional):
+                Whether an error should be logged if the section is not found. Defaults to True.
+
+        Returns:
+            M365PageSectionResponseModel | None:
+                The section, or None if it doesn't exist or the request fails.
 
         """
 
@@ -5492,82 +4444,15 @@ class M365:
             + "/microsoft.graph.sitePage/canvasLayout/"
             + section_type
         )
-
-        if section_id is not None:
+        if section_type == "horizontalSections":
             request_url += "/" + str(section_id)
 
-        request_header = self.request_header()
-
-        response = self.do_request(
+        return self._get_entity(
             url=request_url,
-            method="GET",
-            headers=request_header,
-            timeout=REQUEST_TIMEOUT,
-            warning_message="Cannot find section{} for SharePoint page -> '{}' of SharePoint site -> '{}'".format(
-                "s" if not section_id else " -> {}".format(section_id),
-                page_id,
-                site_id,
-            ),
-            failure_message="Cannot get section{} for SharePoint page -> '{}' of SharePoint site -> '{}'".format(
-                "s" if not section_id else " -> {}".format(section_id),
-                page_id,
-                site_id,
-            ),
+            model=M365PageSectionResponseModel,
+            label="section -> {} of SharePoint page -> '{}' of site -> '{}'".format(section_id, page_id, site_id),
             show_error=show_error,
         )
-
-        return response
-
-    # end method definition
-
-    def get_sharepoint_section(
-        self,
-        site_id: str,
-        page_id: str,
-        section_type: str = "horizontalSections",
-        section_id: int | str = 1,
-        show_error: bool = True,
-    ) -> dict:
-        """Retrieve a section of a SharePoint site page.
-
-        Args:
-            site_id (str):
-                The ID of the SharePoint site.
-            page_id (str):
-                The ID of the SharePoint page containing the section.
-            section_type (str, optional):
-                "horizontalSections" (note the plural!)
-                "verticalSection" (note the singular!)
-            section_id (int | str):
-                The ID of the section. Only relevant for horizontal sections.
-                Simple values like 1,2,3...
-            show_error (bool, optional):
-                Whether or not an error should be displayed if the
-                section is not found.
-
-        Returns:
-            dict:
-                A SharePoint site page section.
-
-        Example:
-        {
-            '@odata.context': "https://graph.microsoft.com/beta/$metadata#sites('ideatedev.sharepoint.com%2C61c0f9cb-39d3-4c04-b60c-31576954a2ab%2Ca678aeab-68ac-46a1-bd95-28020c12de26')/pages('ac7675ee-8891-43b9-b1b2-2d2ced8eb17e')/microsoft.graph.sitePage/canvasLayout/horizontalSections/$entity",
-            'layout': 'fullWidth',
-            'id': '1',
-            'emphasis': 'none'
-        }
-
-        """
-
-        response = self.get_sharepoint_sections(
-            site_id=site_id,
-            page_id=page_id,
-            section_type=section_type,
-            section_id=section_id,
-            show_error=show_error,
-        )
-
-        return response
 
     # end method definition
 
@@ -5580,46 +4465,29 @@ class M365:
         columns: str = "oneColumn",
         emphasis: str = "none",
         republish: bool = True,
-    ) -> dict | None:
-        """Create a specific section (horizontal or vertical) on a SharePoint page.
+    ) -> M365PageSectionResponseModel | None:
+        """Create a section (horizontal or vertical) on a SharePoint page.
 
         Args:
             site_id (str):
-                The ID of the SharePoint site.
+                The ID of the site.
             page_id (str):
-                The ID of the SharePoint page containing the section.
+                The ID of the page.
             section_type (str, optional):
-                "horizontalSections" (note the plural!)
-                "verticalSection" (note the singular!)
+                "horizontalSections" (note the plural!) or "verticalSection" (note the singular!).
                 Defaults to "horizontalSections".
             section_id (int | str, optional):
-                The ID of the section. Only relevant for horizontal sections.
-                Simple values like 1,2,3... Defaults to 1.
+                The ID of the section (1, 2, 3, ...). Only relevant for horizontal sections. Defaults to 1.
             columns (str, optional):
-                "fullWidth"
-                "oneColumn"
-                "twoColumns"
-                "threeColumns"
+                "fullWidth", "oneColumn" (default), "twoColumns" or "threeColumns".
             emphasis (str, optional):
-                The emphasis for the section. Possible values:
-                "none" (default)
-                "neutral"
-                "soft"
-                "strong"
+                "none" (default), "neutral", "soft" or "strong".
             republish (bool, optional):
                 If True, the page is republished to make the section active. Defaults to True.
 
         Returns:
-            dict | None:
-                The horizontal or vertical section.
-
-        Example:
-        {
-            '@odata.context': "https://graph.microsoft.com/beta/$metadata#sites('ideatedev.sharepoint.com%2C61c0f9cb-39d3-4c04-b60c-31576954a2ab%2Ca678aeab-68ac-46a1-bd95-28020c12de26')/pages('ac7675ee-8891-43b9-b1b2-2d2ced8eb17e')/microsoft.graph.sitePage/canvasLayout/horizontalSections/$entity",
-            'layout': 'fullWidth',
-            'id': '2',
-            'emphasis': 'none'
-        }
+            M365PageSectionResponseModel | None:
+                The new section, or None if the request fails.
 
         """
 
@@ -5632,9 +4500,7 @@ class M365:
             + "/microsoft.graph.sitePage/canvasLayout/"
             + section_type
         )
-        request_header = self.request_header()
 
-        # Construct the payload to update the specific property
         payload = {
             "@odata.type": "#microsoft.graph.{}".format(
                 section_type.rstrip("s"),
@@ -5645,25 +4511,21 @@ class M365:
             payload["emphasis"] = emphasis
             payload["id"] = str(section_id)
 
-        response = self.do_request(
+        section = self._get_entity(
             url=request_url,
-            method="POST",
-            headers=request_header,
-            json_data=payload,
-            timeout=REQUEST_TIMEOUT,
-            failure_message="Failed to create SharePoint section of type -> '{}' ({}) on SharePoint page -> '{}' in SharePoint site -> '{}'".format(
-                section_type,
-                columns,
-                page_id,
-                site_id,
+            model=M365PageSectionResponseModel,
+            label="SharePoint section of type -> '{}' ({}) on page -> '{}' in site -> '{}'".format(
+                section_type, columns, page_id, site_id
             ),
+            method="POST",
+            json_data=payload,
         )
 
-        # Check if the page should be republished:
-        if response and republish:
+        # Make the section active:
+        if section and republish:
             self.publish_sharepoint_page(site_id=site_id, page_id=page_id)
 
-        return response
+        return section
 
     # end method definition
 
@@ -5673,47 +4535,23 @@ class M365:
         page_id: str,
         section_type: str = "horizontalSections",
         section_id: int | str = 1,
-    ) -> dict | None:
-        """Delete a specific section (horizontal or vertical) on a SharePoint page.
+    ) -> bool:
+        """Delete a section (horizontal or vertical) of a SharePoint page.
 
         Args:
             site_id (str):
-                The ID of the SharePoint site.
+                The ID of the site.
             page_id (str):
-                The ID of the SharePoint page containing the section.
+                The ID of the page.
             section_type (str, optional):
-                "horizontalSections" (note the plural!)
-                "verticalSection" (note the singular!)
+                "horizontalSections" (note the plural!) or "verticalSection" (note the singular!).
+                Defaults to "horizontalSections".
             section_id (int | str, optional):
-                The ID of the section. Only relevant for horizontal sections.
-                Simple values like 1,2,3... Defaults to 1.
+                The ID of the section (1, 2, 3, ...). Only relevant for horizontal sections. Defaults to 1.
 
         Returns:
-            dict | None:
-                Empty response.
-
-        Example:
-        {
-            '_content': b'',
-            '_content_consumed': True,
-            '_next': None,
-            'status_code': 204,
-            'headers': {
-                'Cache-Control': 'no-store, no-cache',
-                'Strict-Transport-Security': 'max-age=31536000',
-                'request-id': 'bd21c7fa-751c-43ca-b290-12c30f50d7e1',
-                'client-request-id': 'bd21c7fa-751c-43ca-b290-12c30f50d7e1',
-                'x-ms-ags-diagnostic': '{"ServerInfo":{"DataCenter":"Germany West Central","Slice":"E","Ring":"4","ScaleUnit":"004","RoleInstance":"FR2PEPF00000393"}}', 'Date': 'Fri, 14 Feb 2025 20:40:06 GMT'},
-                'raw': <urllib3.response.HTTPResponse object at 0x10f210d90>,
-                'url': 'https://graph.microsoft.com/beta/sites/ideatedev.sharepoint.com,61c0f9cb-39d3-4c04-b60c-31576954a2ab,a678aeab-68ac-46a1-bd95-28020c12de26/pages/ac7675ee-8891-43b9-b1b2-2d2ced8eb17e/microsoft.graph.sitePage/canvasLayout/horizontalSections/1',
-                'encoding': None,
-                'history': [],
-                'reason': 'No Content',
-                'cookies': <RequestsCookieJar[]>,
-                'elapsed': datetime.timedelta(microseconds=514597),
-                'request': <PreparedRequest [DELETE]>,
-                'connection': <requests.adapters.HTTPAdapter object at 0x11841d700>
-            }
+            bool:
+                True if the section has been deleted, False otherwise.
 
         """
 
@@ -5726,25 +4564,23 @@ class M365:
             + "/microsoft.graph.sitePage/canvasLayout/"
             + section_type
         )
-
         if section_type == "horizontalSections":
             request_url += "/" + str(section_id)
-
-        request_header = self.request_header()
 
         response = self.do_request(
             url=request_url,
             method="DELETE",
-            headers=request_header,
+            headers=self.request_header(),
             timeout=REQUEST_TIMEOUT,
-            failure_message="Failed to delete SharePoint section of type -> '{}' on SharePoint page -> '{}' in Sharepoint site -> '{}', ".format(
+            failure_message="Failed to delete SharePoint section of type -> '{}' on SharePoint page -> '{}' in Sharepoint site -> '{}'".format(
                 section_type,
                 page_id,
                 site_id,
             ),
+            parse_request_response=False,
         )
 
-        return response
+        return response is not None
 
     # end method definition
 
@@ -5755,133 +4591,30 @@ class M365:
         section_type: str | None = None,
         section_id: str | int = 1,
         column_id: int | str = 1,
-    ) -> dict | None:
-        """Retrieve the configured webparts on a SharePoint site page.
+    ) -> list[M365WebPartResponseModel] | None:
+        """Get the web parts of a SharePoint page - all of them or the ones of a section.
 
-        Can retrieve all webparts on the page or the ones in a defined
-        page section (like horizontal section or vertical section).
-
-        OpenText WebPart Type IDs:
+        OpenText web part type IDs:
             Content Browser: 'cecfdba4-2e82-4538-9436-dbd1c4c01a80'
             Related Workspaces: 'e24d7154-4554-4db6-a44f-d306b6b3a5d4'
             Team members of Workspace: '635a2800-8833-410d-b1f1-f209b28ea2ad'
 
         Args:
             site_id (str):
-                The ID of the SharePoint site.
+                The ID of the site.
             page_id (str):
-                The ID of the SharePoint page containing the web part.
-            section_type (str, optional):
-                "horizontalSections" (note the plural!)
-                "verticalSection" (note the singular!)
-                Use None (default) if you want to retrieve all webparts on page.
+                The ID of the page.
+            section_type (str | None, optional):
+                "horizontalSections" (note the plural!) or "verticalSection" (note the singular!).
+                Defaults to None (all web parts of the page).
             section_id (str | int, optional):
-                The ID of the section. Only relevant for horizontal sections.
-                Simple values like 1,2,3... Defaults to 1.
-                Not relevant for vertical section or if you want to retrieve
-                all webparts on the page.
+                The ID of the section (1, 2, 3, ...). Only relevant for horizontal sections. Defaults to 1.
             column_id (int | str, optional):
-                For horizontalSections the column ID has to be provided.
-                Defaults to 1.
-
+                The column of the horizontal section. Defaults to 1.
 
         Returns:
-            dict | None:
-                A dictionary including the SharePoint webparts of a given page for a given site.
-                The actual list is included inside the "value" key of the dictionary.
-
-        Example:
-        {
-            '@odata.context': "https://graph.microsoft.com/beta/$metadata#sites('ideatedev.sharepoint.com%2C61c0f9cb-39d3-4c04-b60c-31576954a2ab%2Ca678aeab-68ac-46a1-bd95-28020c12de26')/pages('561c65b4-3418-4698-a4c3-7ca7f04812bb')/microsoft.graph.sitePage/webParts",
-            'value': [
-                {
-                    '@odata.type': '#microsoft.graph.standardWebPart',
-                    'id': '405b669e-3c09-45fe-822f-ff60ac7fffce',
-                    'webPartType': 'c4bd7b2f-7b6e-4599-8485-16504575f590',
-                    'data': {
-                        'audiences': [],
-                        'dataVersion': '1.5',
-                        'description': 'Prominently display up to 5 pieces of content with links, images, pictures, videos, or photos in a highly visual layout.',
-                        'title': 'Hero',
-                        'properties': {
-                            'heroLayoutThreshold': 640,
-                            'carouselLayoutMaxWidth': 639,
-                            'layoutCategory': 1,
-                            'layout': 5,
-                            'content@odata.type': '#Collection(graph.Json)',
-                            'content': [
-                                {
-                                    'id': '20cb6611-c7cc-4ba7-91e1-65a6cb576025',
-                                    'type': 'UrlLink',
-                                    'color': 4,
-                                    'description': '',
-                                    'title': '',
-                                    'showDescription': False,
-                                    'showTitle': True,
-                                    'alternateText': '',
-                                    'imageDisplayOption': 1,
-                                    'isDefaultImage': False,
-                                    'showCallToAction': True,
-                                    'isDefaultImageLoaded': False,
-                                    'isCustomImageLoaded': False,
-                                    'showFeatureText': False,
-                                    'previewImage': {...}
-                                },
-                                {
-                                    'id': '83133733-960b-4139-a73f-17ce2ca5f71c',
-                                    'type': 'Image',
-                                    'color': 4,
-                                    'description': '',
-                                    'title': '',
-                                    'showDescription': False,
-                                    'showTitle': True,
-                                    'alternateText': '',
-                                    'imageDisplayOption': 0,
-                                    'isDefaultImage': False,
-                                    'showCallToAction': False,
-                                    'isDefaultImageLoaded': False,
-                                    'isCustomImageLoaded': False,
-                                    'showFeatureText': False
-                                },
-                                ...
-                            ]
-                        },
-                        'serverProcessedContent': {
-                            'htmlStrings': [...],
-                            'searchablePlainTexts': [...],
-                            'links': [...],
-                            'imageSources': [...],
-                            'componentDependencies': [...],
-                            'customMetadata': [...]
-                        }
-                    }
-                },
-                {
-                    '@odata.type': '#microsoft.graph.standardWebPart',
-                    'id': 'f7bfdec9-09c5-4fb6-bc97-3ba225d35ad4',
-                    'webPartType': '8c88f208-6c77-4bdb-86a0-0c47b4316588',
-                    'data': {...}
-                },
-                {
-                    '@odata.type': '#microsoft.graph.standardWebPart',
-                    'id': 'f2a8650b-5ea0-4ac2-9cde-56e0fd0279b0',
-                    'webPartType': 'eb95c819-ab8f-4689-bd03-0c2d65d47b1f',
-                    'data': {...}
-                },
-                {
-                    '@odata.type': '#microsoft.graph.standardWebPart',
-                    'id': '418ba70b-4cf7-410a-a5fd-ea38386915ac',
-                    'webPartType': 'c70391ea-0b10-4ee9-b2b4-006d3fcad0cd',
-                    'data': {...}
-                },
-                {
-                    '@odata.type': '#microsoft.graph.standardWebPart',
-                    'id': '416a4c58-61fc-4166-aa19-1099fad50545',
-                    'webPartType': 'f92bf067-bc19-489e-a556-7fe95f508720',
-                    'data': {...}
-                }
-            ]
-        }
+            list[M365WebPartResponseModel] | None:
+                The web parts (web_part_type, data), or None if the request fails.
 
         """
 
@@ -5893,114 +4626,46 @@ class M365:
             request_url += "/columns/" + str(column_id)
         request_url += "/webparts"
 
-        request_header = self.request_header()
-
-        response = self.do_request(
+        webparts = self._iter_collection(
             url=request_url,
-            method="GET",
-            headers=request_header,
-            timeout=REQUEST_TIMEOUT,
-            failure_message="Cannot get webparts for page -> '{}' of SharePoint site -> '{}'".format(
-                page_id,
-                site_id,
-            ),
+            model=M365WebPartResponseModel,
+            query=M365QueryModel(),
+            label="webparts for page -> '{}' of SharePoint site -> '{}'".format(page_id, site_id),
         )
+        result = list(webparts)
 
-        return response
+        return None if webparts.failed else result
 
     # end method definition
 
-    def get_sharepoint_webpart(self, site_id: str, page_id: str, webpart_id: str) -> dict | None:
-        """Retrieve a web part of a SharePoint site page.
+    def get_sharepoint_webpart(self, site_id: str, page_id: str, webpart_id: str) -> M365WebPartResponseModel | None:
+        """Get a web part of a SharePoint page.
 
         Args:
             site_id (str):
-                The ID of the SharePoint site.
+                The ID of the site.
             page_id (str):
-                The ID of the SharePoint page containing the web part.
+                The ID of the page.
             webpart_id (str):
-                The ID of the SharePoint web part to retrieve.
+                The ID of the web part.
 
         Returns:
-            dict | None:
-                The data of the SharePoint web part.
-
-        Example:
-        {
-            '@odata.context': "https://graph.microsoft.com/beta/$metadata#sites('ideatedev.sharepoint.com%2C9b203cbe-27ca-45b2-944a-663cc99e5e8f%2Ca1462b54-26f9-4a24-9660-2bc7859ce9af')/pages('a546ce61-21e6-431d-b2cd-67d1f722be5f')/microsoft.graph.sitePage/webParts/$entity",
-            '@odata.type': '#microsoft.graph.standardWebPart',
-            'id': '405b669e-3c09-45fe-822f-ff60ac7fffce',
-            'webPartType': 'c4bd7b2f-7b6e-4599-8485-16504575f590',
-            'data': {
-                'audiences': [...],
-                'dataVersion': '1.5',
-                'description': 'Prominently display up to 5 pieces of content with links, images, pictures, videos, or photos in a highly visual layout.',
-                'title': 'Hero',
-                'properties': {
-                    'heroLayoutThreshold': 640,
-                    'carouselLayoutMaxWidth': 639,
-                    'layoutCategory': 1,
-                    'layout': 5,
-                    'content@odata.type': '#Collection(graph.Json)',
-                    'content': [
-                        {
-                            'id': '20cb6611-c7cc-4ba7-91e1-65a6cb576025',
-                            'type': 'UrlLink',
-                            'color': 4,
-                            'description': '',
-                            'title': '',
-                            'showDescription': False,
-                            'showTitle': True,
-                            'alternateText': '',
-                            'imageDisplayOption': 1,
-                            'isDefaultImage': False,
-                            'showCallToAction': True,
-                            'isDefaultImageLoaded': False,
-                            'isCustomImageLoaded': False,
-                            'showFeatureText': False,
-                            'previewImage': {
-                                '@odata.type': '#graph.Json',
-                                'zoomRatio': 1,
-                                'resolvedUrl': '',
-                                'imageUrl': '',
-                                'widthFactor': 0.5,
-                                'minCanvasWidth': 1
-                            }
-                        },
-                        {...}
-                    ]
-                },
-                'serverProcessedContent': {...}
-            }
-        }
+            M365WebPartResponseModel | None:
+                The web part, or None if it doesn't exist or the request fails.
 
         """
 
-        request_url = (
-            self.config()["sitesUrl"]
+        return self._get_entity(
+            url=self.config()["sitesUrl"]
             + "/"
             + site_id
             + "/pages/"
             + page_id
             + "/microsoft.graph.sitePage/webparts/"
-            + webpart_id
+            + webpart_id,
+            model=M365WebPartResponseModel,
+            label="SharePoint webpart -> '{}' on page -> '{}' in site -> '{}'".format(webpart_id, page_id, site_id),
         )
-
-        request_header = self.request_header()
-
-        response = self.do_request(
-            url=request_url,
-            method="GET",
-            headers=request_header,
-            timeout=REQUEST_TIMEOUT,
-            failure_message="Cannot get SharePoint webpart -> '{}' on SharePoint page -> '{}' in SharePoint site -> '{}'".format(
-                webpart_id,
-                page_id,
-                site_id,
-            ),
-        )
-
-        return response
 
     # end method definition
 
@@ -6014,59 +4679,34 @@ class M365:
         section_id: int | str = 1,
         column_id: int | str = 1,
         republish: bool = True,
-    ) -> dict | None:
-        """Create a specific web part on a SharePoint page.
+    ) -> M365WebPartResponseModel | None:
+        """Create a (standard) web part on a SharePoint page.
 
         Args:
             site_id (str):
-                The ID of the SharePoint site.
+                The ID of the site.
             page_id (str):
-                The ID of the SharePoint page containing the web part.
+                The ID of the page.
             webpart_type_id (str):
-                The ID of the web part to create.
+                The ID of the web part type, e.g.
                 Content Browser: 'cecfdba4-2e82-4538-9436-dbd1c4c01a80'
                 Related Workspaces: 'e24d7154-4554-4db6-a44f-d306b6b3a5d4'
                 Team members of Workspace: '635a2800-8833-410d-b1f1-f209b28ea2ad'
             create_data (dict):
-                A dictionary with the webpart data items that will be used
-                to update the "data" structure of the webpart.
+                The "data" structure of the web part (title, description, properties, ...).
             section_type (str, optional):
-                "horizontalSections" (note the plural!)
-                "verticalSection" (note the singular!)
+                "horizontalSections" (note the plural!) or "verticalSection" (note the singular!).
                 Defaults to "horizontalSections".
             section_id (str | int, optional):
-                The ID of the section. Only relevant for horizontal sections.
-                Simple values like 1,2,3...
-                Defaults to 1.
+                The ID of the section (1, 2, 3, ...). Only relevant for horizontal sections. Defaults to 1.
             column_id (int | str, optional):
-                For horizontalSections the column ID has to be provided.
-                Defaults to 1.
+                The column of the horizontal section. Defaults to 1.
             republish (bool, optional):
-                If True, the page is republished to make the section active. Defaults to True.
+                If True, the page is republished to make the web part active. Defaults to True.
 
         Returns:
-            dict | None:
-                The created web part or None in case of an error.
-
-        Example:
-        {
-            '@odata.context': "https://graph.microsoft.com/beta/$metadata#sites('ideatedev.sharepoint.com%2C61c0f9cb-39d3-4c04-b60c-31576954a2ab%2Ca678aeab-68ac-46a1-bd95-28020c12de26')/pages('ac7675ee-8891-43b9-b1b2-2d2ced8eb17e')/microsoft.graph.sitePage/canvasLayout/horizontalSections('1')/columns('1')/webparts/$entity",
-            '@odata.type': '#microsoft.graph.standardWebPart',
-            'id': '3df7fe9a-a1e0-4212-968c-73bd70ca3e31',
-            'webPartType': 'eb95c819-ab8f-4689-bd03-0c2d65d47b1f',
-            'data': {
-                'audiences': [...],
-                'dataVersion': '1.0',
-                'title': 'Site activity',
-                'properties': {'maxItems': 9},
-                'serverProcessedContent': {
-                    'htmlStrings': [],
-                    'searchablePlainTexts': [],
-                    'links': [],
-                    'imageSources': []
-                }
-            }
-        }
+            M365WebPartResponseModel | None:
+                The new web part, or None if the request fails.
 
         """
 
@@ -6084,22 +4724,16 @@ class M365:
             request_url += "/columns/" + str(column_id)
         request_url += "/webparts"
 
-        request_header = self.request_header()
-
-        # Construct the payload to update the specific property
         payload = {
-            "@odata.type": "#microsoft.graph.standardWebPart",  # like "#microsoft.graph.standardWebPart" - this is mandatory!
+            "@odata.type": "#microsoft.graph.standardWebPart",  # this is mandatory!
             "webPartType": webpart_type_id,  # this is mandatory!
             "data": create_data,
         }
 
-        response = self.do_request(
+        webpart = self._get_entity(
             url=request_url,
-            method="POST",
-            headers=request_header,
-            json_data=payload,
-            timeout=REQUEST_TIMEOUT,
-            failure_message="Failed to create SharePoint webpart of type -> '{}' on SharePoint page -> '{}'{} in SharePoint site -> '{}', ".format(
+            model=M365WebPartResponseModel,
+            label="SharePoint webpart of type -> '{}' on page -> '{}'{} in site -> '{}'".format(
                 webpart_type_id,
                 page_id,
                 " (horizontal section -> {}, column -> {})".format(section_id, column_id)
@@ -6107,13 +4741,15 @@ class M365:
                 else " (vertical section)",
                 site_id,
             ),
+            method="POST",
+            json_data=payload,
         )
 
-        # Check if the page should be republished:
-        if response and republish:
+        # Make the web part active:
+        if webpart and republish:
             self.publish_sharepoint_page(site_id=site_id, page_id=page_id)
 
-        return response
+        return webpart
 
     # end method definition
 
@@ -6124,57 +4760,52 @@ class M365:
         webpart_id: str,
         update_data: dict,
         republish: bool = True,
-    ) -> dict | None:
-        """Update the data of a specific web part on a SharePoint page.
+    ) -> bool:
+        """Update the data of a web part on a SharePoint page.
 
-        Any data elements not provided for the update will remain unchanged!
+        The changes are merged into the current data of the web part (the changes take precedence).
 
         Args:
             site_id (str):
-                The ID of the SharePoint site.
+                The ID of the site.
             page_id (str):
-                The ID of the SharePoint page containing the web part.
+                The ID of the page.
             webpart_id (str):
-                The ID of the web part to update.
+                The ID of the web part.
             update_data (dict):
-                A dictionary with the updated data items that will be used
-                to update the "data" structure of the webpart.
+                The changes of the "data" structure of the web part, e.g. {"properties": {"...": "..."}}.
             republish (bool, optional):
-                If True, the page is republished to make the section active. Defaults to True.
+                If True, the page is republished to make the changes active. Defaults to True.
 
         Returns:
-            dict | None:
-                The updated web part. None in case of an error.
+            bool:
+                True if the web part has been updated, False otherwise.
 
         """
 
         def deep_merge(source: dict, destination: dict) -> dict:
-            """Recursively merges source dictionary into destination dictionary.
+            """Recursively merge the source dictionary into the destination dictionary.
 
-            If a key exists in both, the value from destination is kept unless
-            both values are dictionaries, in which case they are merged recursively.
+            Values of the destination take precedence.
 
             Args:
                 source (dict):
-                    The dictionary with the current data values. Will be
-                    used if not updated data is in update_data for the particular key.
+                    The dictionary with the default values.
                 destination (dict):
-                    The dictionary to merge into, which takes precedence.
+                    The dictionary with the values that take precedence.
 
             Returns:
-                dict: The merged dictionary.
+                dict:
+                    The merged dictionary.
 
             """
+
             for key, value in source.items():
                 if isinstance(value, dict) and key in destination and isinstance(destination[key], dict):
-                    # Recursively merge dictionaries if both values are dictionaries
                     destination[key] = deep_merge(value, destination[key])
                 else:
-                    # If key does not exist in destination, use value from source
                     destination.setdefault(key, value)
             return destination
-
-        # end deep_merge()
 
         webpart = self.get_sharepoint_webpart(site_id=site_id, page_id=page_id, webpart_id=webpart_id)
         if not webpart:
@@ -6184,19 +4815,12 @@ class M365:
                 page_id,
                 webpart_id,
             )
-            return None
-        webpart_type_id = webpart.get("webPartType")
-        webpart_type_name = webpart.get("@odata.type")
-        data = webpart.get("data")
+            return False
 
-        # Fill update_data with missing keys from data
-        update_data = deep_merge(data, update_data)  # Merges, giving precedence to update_data
-
-        # Construct the payload to update the specific property
         payload = {
-            "@odata.type": webpart_type_name,  # like "#microsoft.graph.standardWebPart" - this is mandatory!
-            "webPartType": webpart_type_id,  # this is mandatory!
-            "data": update_data,
+            "@odata.type": webpart.odata_type,  # like "#microsoft.graph.standardWebPart" - this is mandatory!
+            "webPartType": webpart.web_part_type,  # this is mandatory!
+            "data": deep_merge(webpart.data or {}, update_data),  # update_data takes precedence
         }
 
         request_url = (
@@ -6208,25 +4832,28 @@ class M365:
             + "/microsoft.graph.sitePage/webparts/"
             + webpart_id
         )
-        request_header = self.request_header()
 
         response = self.do_request(
             url=request_url,
             method="PATCH",
             json_data=payload,
-            headers=request_header,
+            headers=self.request_header(),
             timeout=REQUEST_TIMEOUT,
-            failure_message="Cannot update SharePoint webpart -> '{}' on SharePoint page -> '{}' for Sharepoint site -> '{}', ".format(
+            failure_message="Cannot update SharePoint webpart -> '{}' on SharePoint page -> '{}' for Sharepoint site -> '{}'".format(
                 webpart_id,
                 page_id,
                 site_id,
             ),
+            parse_request_response=False,
         )
-        # Check if the page should be republished:
-        if response and republish:
+        if response is None:
+            return False
+
+        # Make the changes active:
+        if republish:
             self.publish_sharepoint_page(site_id=site_id, page_id=page_id)
 
-        return response
+        return True
 
     # end method definition
 
@@ -6235,59 +4862,37 @@ class M365:
         site_id: str,
         username: str | None = None,
         user_id: str | None = None,
-    ) -> dict | None:
-        """Let a user follow a particular SharePoint site.
+    ) -> bool:
+        """Let a user follow a SharePoint site.
+
+        The user's mySite (drive) needs to be provisioned first (see get_user_drive()).
 
         Args:
             site_id (str):
-                The ID of the SharePoint site.
+                The ID of the site.
             username (str | None, optional):
-                The login name of the user. Only relevant if the user ID
-                is not provided.
+                The email (user principal name) of the user. Defaults to None.
             user_id (str | None, optional):
-                The user ID. If it is not provided it will be derived from
-                the username.
+                The ID of the user (alternatively to username). Defaults to None.
 
         Returns:
-            dict | None:
-                The Graph API response or None in case an error occurred.
-
-        Example:
-        {
-            '@odata.context': 'https://graph.microsoft.com/v1.0/$metadata#sites',
-            'value': [
-                {
-                    'id': 'ideateqa.sharepoint.com,c605327f-8531-47da-8c85-9bb63845dda6,34b48533-af41-4743-8b41-185a21f0b80f',
-                    'webUrl': 'https://ideateqa.sharepoint.com/sites/Procurement',
-                    'displayName': 'Procurement',
-                    'sharepointIds': {
-                        'siteId': 'c605327f-8531-47da-8c85-9bb63845dda6',
-                        'siteUrl': 'https://ideateqa.sharepoint.com/sites/Procurement',
-                        'webId': '34b48533-af41-4743-8b41-185a21f0b80f'
-                    },
-                    'siteCollection': {
-                        'hostname': 'ideateqa.sharepoint.com'
-                    }
-                }
-            ]
-        }
+            bool:
+                True if the user follows the site, False otherwise.
 
         """
 
         if not user_id and not username:
             self.logger.error("No user given to follow SharePoint site. Provide the user ID or its email address!")
-            return None
+            return False
 
-        user = self.get_user(user_email=username, user_id=user_id)
-        if not user_id:
-            user_id = self.get_result_value(user, "id")
-        if not username:
-            username = self.get_result_value(user, "userPrincipalName")
+        if not user_id or not username:
+            user = self.get_user(user_email=username, user_id=user_id)
+            if user:
+                user_id = user_id or user.id
+                username = username or user.user_principal_name
 
-        request_url = self.config()["usersUrl"] + "/" + str(user_id) + "/followedSites/add"
-        request_header = self.request_header()
+        request_url = self.config()["usersUrl"] + "/" + str(user_id or username) + "/followedSites/add"
 
-        # Construct the payload to update the specific property
         payload = {
             "value": [{"id": site_id}],
         }
@@ -6295,7 +4900,7 @@ class M365:
         response = self.do_request(
             url=request_url,
             method="POST",
-            headers=request_header,
+            headers=self.request_header(),
             json_data=payload,
             timeout=REQUEST_TIMEOUT,
             warning_message="Failed to follow SharePoint site -> '{}' as user -> '{}'".format(
@@ -6304,9 +4909,10 @@ class M365:
             ),
             show_error=False,
             show_warning=True,
+            parse_request_response=False,
         )
 
-        return response
+        return response is not None
 
     # end method definition
 

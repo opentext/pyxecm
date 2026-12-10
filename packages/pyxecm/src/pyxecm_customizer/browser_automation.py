@@ -83,6 +83,11 @@ try:
     from playwright.sync_api import Error as PlaywrightError
 except ModuleNotFoundError:
     default_logger.warning("Module playwright is not installed")
+    # Stand-ins, so that this module (and the modules importing it, e.g. m365) can still be imported:
+    # the names are used in annotations and except clauses below. Starting a browser fails as before.
+    Browser = BrowserContext = Locator = Page = object
+    PlaywrightError = Exception
+    sync_playwright = None
 
 # We use "networkidle" as default "wait until" strategy as
 # this seems to best harmonize with OTCS. Especially login

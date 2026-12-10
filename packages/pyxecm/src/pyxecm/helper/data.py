@@ -1834,12 +1834,8 @@ class Data:
         # Create a list of partitions (DataFrames) for each unique value in the column:
         partitions = [group for _, group in grouped]
 
-        # Add each row with NaN/None as its own partition
-        # iterrows() returns each row as a Series. To convert it back to a DataFrame:
-        # 1. .to_frame() turns the Series into a DataFrame, but with the original column names as rows.
-        # 2. .T (transpose) flips it back, turning the original row into a proper DataFrame row.
-        # This ensures that even rows with NaN values are treated as DataFrame partitions.
-        partitions.extend([row.to_frame().T for _, row in nan_partitions.iterrows()])
+        # Keep null-key rows in individual DataFrames without coercing their column dtypes.
+        partitions.extend(nan_partitions.iloc[[position]] for position in range(len(nan_partitions)))
 
         self.logger.info(
             "Data frame has been partitioned into -> %s partitions based on the values in column -> '%s'...",

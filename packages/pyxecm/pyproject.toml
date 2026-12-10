@@ -44,6 +44,10 @@ classifiers = [
 magic = ['python-magic']
 sap = ['pyrfc==3.3.1']
 saml = ['signxml>=5.1.0']
+# What the system classes need beyond the base dependencies when used on their own (without the customizer):
+# pydantic for the models, signxml for SAP principal propagation.
+skills = ['pydantic>=2.12.0', 'signxml>=5.1.0']
+kerberos = ['requests-kerberos>=0.15.0']
 forms = ['reportlab>=4.0']
 customizer = [
   "kubernetes>=33.1.0",

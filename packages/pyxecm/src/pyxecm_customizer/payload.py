@@ -56,6 +56,7 @@ import time
 import traceback
 from ast import literal_eval
 from collections.abc import Callable
+from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from typing import NoReturn
 from urllib.parse import parse_qs, urlparse
@@ -81,6 +82,7 @@ from .exceptions import PayloadImportError, StopOnError, WaitTimeoutError
 from .guidewire import Guidewire
 from .k8s import K8s
 from .m365 import M365
+from .m365_models import M365TeamsAppInstallationQueryModel, M365TeamsAppQueryModel
 from .salesforce import Salesforce
 from .sap import SAP
 from .servicenow import ServiceNow
@@ -520,7 +522,7 @@ class Payload:
         self._guidewire_claims_center: Guidewire | None = None
         self._otmm: OTMM | None = None
         self._otcs_source: OTCS | None = None
-        self._pht = None  # the OpenText product hierarchy
+        self._sat = None  # the OpenText Software Asset Tracker (formerly Product Hierarchy Tracker, PHT)
         self._nhc = None  # National Hurricane Center
         self._otca = otca_object  # Content Aviator
         self._otkd = otkd_object  # Knowledge Discovery
@@ -2622,10 +2624,7 @@ class Payload:
         group_name = group["name"]
 
         existing_group = self._m365.get_group(group_name=group_name)
-        existing_group_id = self._m365.get_result_value(
-            response=existing_group,
-            key="id",
-        )
+        existing_group_id = existing_group.id if existing_group else None
         if existing_group_id:
             self.logger.debug(
                 "Found existing Microsoft 365 group -> '%s' with ID -> %s. Update m365_id in payload...",
@@ -2791,12 +2790,12 @@ class Payload:
         if existing_user:
             self.logger.debug(
                 "Found existing Microsoft 365 user -> '%s' (%s) with ID -> %s. Update m365_id in payload...",
-                existing_user["displayName"],
-                existing_user["userPrincipalName"],
-                existing_user["id"],
+                existing_user.display_name,
+                existing_user.user_principal_name,
+                existing_user.id,
             )
             # write back the M365 user ID into the payload
-            user["m365_id"] = existing_user["id"]
+            user["m365_id"] = existing_user.id
             return user["m365_id"]
         else:
             self.logger.debug(
@@ -5986,33 +5985,18 @@ class Payload:
                 )
                 continue
 
-            # Check if the group does already exist (e.g. if job is restarted)
-            # as this is a pattern search it could return multiple groups:
-            existing_groups = self._m365.get_group(group_name=group_name)
-
-            if existing_groups and existing_groups["value"]:
-                self.logger.debug(
-                    "Found existing Microsoft 365 groups -> %s",
-                    existing_groups["value"],
+            # Check if the group does already exist (e.g. if job is restarted).
+            # Graph compares the names case-insensitively - so we check for the exact name:
+            existing_group = self._m365.get_group(group_name=group_name)
+            if existing_group is not None and existing_group.display_name == group_name:
+                self.logger.info(
+                    "Found existing Microsoft 365 group -> '%s' (%s) - skip creation of group...",
+                    existing_group.display_name,
+                    existing_group.id,
                 )
-                # Get list of all matching groups:
-                existing_groups_list = existing_groups["value"]
-                # Find the group with the exact match of the name:
-                existing_group = next(
-                    (item for item in existing_groups_list if item["displayName"] == group_name),
-                    None,
-                )
-                # Have we found an exact match?
-                if existing_group is not None:
-                    self.logger.info(
-                        "Found existing Microsoft 365 group -> '%s' (%s) - skip creation of group...",
-                        existing_group["displayName"],
-                        existing_group["id"],
-                    )
-                    # Write M365 group ID back into the payload (for the success file)
-                    group["m365_id"] = existing_group["id"]
-                    continue
-            # end if existing_groups and existing_groups["value"]
+                # Write M365 group ID back into the payload (for the success file)
+                group["m365_id"] = existing_group.id
+                continue
 
             self.logger.info(
                 "Creating a new Microsoft 365 group -> '%s'...",
@@ -6020,10 +6004,10 @@ class Payload:
             )
 
             # Now we know it is a new group...
-            new_group = self._m365.add_group(name=group_name)
+            new_group = self._m365.add_group(group={"name": group_name})
             if new_group is not None:
                 # Store the Microsoft 365 group ID in payload:
-                group["m365_id"] = new_group["id"]
+                group["m365_id"] = new_group.id
                 self.logger.info(
                     "New Microsoft 365 group -> '%s' with ID -> %s has been created",
                     group_name,
@@ -6132,11 +6116,8 @@ class Payload:
             )
 
             # Now we know it is a new group...
-            new_group = self._salesforce.add_group(group_name=group_name)
-            new_group_id = self._salesforce.get_result_value(
-                response=new_group,
-                key="id",
-            )
+            new_group = self._salesforce.add_group(group={"name": group_name})
+            new_group_id = new_group.id if new_group else None
             if new_group_id:
                 # Store the Salesforce group ID in payload:
                 group["salesforce_id"] = new_group_id
@@ -6173,7 +6154,7 @@ class Payload:
                 if not parent_group:
                     self.logger.error(
                         "Parent group -> '%s' not found. Cannot establish group nesting. Skipping...",
-                        parent_group["name"],
+                        parent_group_name,
                     )
                     success = False
                     continue
@@ -6190,11 +6171,7 @@ class Payload:
                 # retrieve all members of the parent group
                 # to check if the current group is already a member in the parent group:
                 members = self._salesforce.get_group_members(group_id=parent_group_id)
-                if self._salesforce.exist_result_item(
-                    members,
-                    "UserOrGroupId",
-                    group_id,
-                ):
+                if any(member.user_or_group_id == group_id for member in members or []):
                     self.logger.info(
                         "Salesforce group -> '%s' (%s) is already a member of parent Salesforce group -> '%s' (%s). Skipping to next parent group...",
                         group["name"],
@@ -7044,11 +7021,8 @@ class Payload:
             # first we need to get the SuccessFactors user account object
             # to determine the personIdExternal that we need to update the
             # SuccessFactors user.
-            response = self._successfactors.get_user_account(username=user_name)
-            user_id = self._successfactors.get_result_value(
-                response=response,
-                key="personIdExternal",
-            )
+            user_account = self._successfactors.get_user_account(username=user_name)
+            user_id = user_account.person_id_external if user_account else None
             if user_id is None:
                 self.logger.error(
                     "Failed to get personIDExternal of SuccessFactors user -> '%s'!",
@@ -7074,11 +7048,7 @@ class Payload:
             if user_email:
                 update_data["email"] = user_email
 
-            response = self._successfactors.update_user(
-                user_id=user_id,
-                update_data=update_data,
-            )
-            if response:
+            if self._successfactors.update_user(user_id=user_id, changes=update_data):
                 self.logger.info(
                     "Successfully updated SuccessFactors user -> '%s'.",
                     str(user_name),
@@ -7101,11 +7071,7 @@ class Payload:
                 user_name,
                 user_email,
             )
-            response = self._successfactors.update_user_email(
-                user_id=user_id,
-                email_address=user_email,
-            )
-            if response:
+            if self._successfactors.update_user_email(user_id=user_id, email_address=user_email):
                 self.logger.info(
                     "Successfully updated email address of SuccessFactors user -> '%s' to -> '%s'.",
                     user_name,
@@ -7248,18 +7214,17 @@ class Payload:
                     user_name,
                 )
                 response = self._salesforce.add_user(
-                    username=user_login,
-                    email=user.get("email", ""),
-                    firstname=user.get("firstname", ""),
-                    lastname=user.get("lastname", ""),
-                    department=user.get("base_group", ""),
-                    title=user.get("title", ""),
-                    company_name=user.get("company", "Innovate"),
+                    user={
+                        "username": user_login,
+                        "email": user.get("email", ""),
+                        "first_name": user.get("firstname", ""),
+                        "last_name": user.get("lastname", ""),
+                        "department": user.get("base_group", ""),
+                        "title": user.get("title", ""),
+                        "company_name": user.get("company", "Innovate"),
+                    },
                 )
-                salesforce_user_id = self._salesforce.get_result_value(
-                    response=response,
-                    key="id",
-                )
+                salesforce_user_id = response.id if response else None
                 if not salesforce_user_id:
                     self.logger.error(
                         "Failed to create Salesforce user -> '%s'! Skipping...",
@@ -7292,10 +7257,7 @@ class Payload:
                 # Check if the mail address has really changed. Otherwise we
                 # don't need to set it again and can avoid email verification:
                 salesforce_user = self._salesforce.get_user(user_id=salesforce_user_id)
-                salesforce_user_email = self._salesforce.get_result_value(
-                    response=salesforce_user,
-                    key="Email",
-                )
+                salesforce_user_email = salesforce_user.email if salesforce_user else None
                 if user_email != salesforce_user_email:
                     self.logger.info(
                         "Email for Salesforce user -> '%s' has changed from -> '%s' to -> '%s'.",
@@ -7311,7 +7273,7 @@ class Payload:
                 # Update the existing Salesforce user with new / changed data:
                 response = self._salesforce.update_user(
                     user_id=salesforce_user_id,
-                    update_data=update_data,
+                    changes=update_data,
                 )
                 if not response:
                     self.logger.error(
@@ -7440,11 +7402,7 @@ class Payload:
                     continue
 
                 existing_members = self._salesforce.get_group_members(group_id=group_id)
-                if not existing_members or not self._salesforce.exist_result_item(
-                    response=existing_members,
-                    key="UserOrGroupId",
-                    value=salesforce_user_id,
-                ):
+                if not any(member.user_or_group_id == salesforce_user_id for member in existing_members or []):
                     self.logger.info(
                         "Add Salesforce user -> '%s' (%s) to Salesforce group -> '%s' (%s)...",
                         user_name,
@@ -7456,10 +7414,7 @@ class Payload:
                         group_id=group_id,
                         member_id=salesforce_user_id,
                     )
-                    member_id = self._salesforce.get_result_value(
-                        response=response,
-                        key="id",
-                    )
+                    member_id = response.id if response else None
                     if not member_id:
                         self.logger.error(
                             "Failed to add Salesforce user -> '%s' (%s) as member to Salesforce group -> '%s' (%s)!",
@@ -8125,17 +8080,19 @@ class Payload:
                 m365_user_name = user_name + "@" + self._m365.config()["domain"]
 
                 new_user = self._m365.add_user(
-                    email=m365_user_name,
-                    password=user_password,
-                    first_name=user_first_name,
-                    last_name=user_last_name,
-                    location=user_location,
-                    department=user_department,
+                    user={
+                        "email": m365_user_name,
+                        "password": user_password,
+                        "first_name": user_first_name,
+                        "last_name": user_last_name,
+                        "location": user_location,
+                        "department": user_department,
+                    },
                 )
                 if new_user is not None:
                     # Store the Microsoft 365 user ID in payload:
-                    user["m365_id"] = new_user["id"]
-                    m365_user_id = new_user["id"]
+                    user["m365_id"] = new_user.id
+                    m365_user_id = new_user.id
                     self.logger.info(
                         "New Microsoft 365 user -> '%s' with ID -> %s has been created.",
                         user_name,
@@ -8156,15 +8113,9 @@ class Payload:
                     "Found existing Microsoft 365 user -> '%s' - updating password...",
                     user_name,
                 )
-                new_password_settings = {
-                    "passwordProfile": {
-                        "forceChangePasswordNextSignIn": False,
-                        "password": user_password,
-                    },
-                }
                 response = self._m365.update_user(
                     user_id=m365_user_id,
-                    updated_settings=new_password_settings,
+                    changes={"password": user_password, "force_change_password": False},
                 )
                 if not response:
                     self.logger.error(
@@ -8177,15 +8128,11 @@ class Payload:
             # First we see if there's an M365 SKU list in user
             # payload - if not we wrap the default SKU configured
             # for the m365 object into a single item list:
-            existing_user_licenses = self._m365.get_user_licenses(user_id=m365_user_id)
+            existing_user_licenses = self._m365.get_user_licenses(user_id=m365_user_id) or []
             sku_list = user.get("m365_skus", [self._m365.config()["skuId"]])
             for sku_id in sku_list:
                 # Check if the M365 user already has this license:
-                if not self._m365.exist_result_item(
-                    existing_user_licenses,
-                    "skuId",
-                    sku_id,
-                ):
+                if not any(user_license.sku_id == sku_id for user_license in existing_user_licenses):
                     response = self._m365.assign_license_to_user(m365_user_id, sku_id)
                     if not response:
                         self.logger.error(
@@ -8218,17 +8165,13 @@ class Payload:
             app_name = self._m365.config()["teamsAppName"]
             app_external_id = self._m365.config()["teamsAppExternalId"]
             app_internal_id = self._m365.config().get("teamsAppInternalId", None)
-            response = self._m365.get_teams_apps_of_user(
+            user_apps = self._m365.get_teams_apps_of_user(
                 user_id=m365_user_id,
-                filter_expression="contains(teamsAppDefinition/displayName, '{}')".format(
-                    app_name,
-                ),
+                query=M365TeamsAppInstallationQueryModel(app_display_name_contains=app_name),
             )
-            if self._m365.exist_result_item(
-                response=response,
-                key="displayName",
-                value=app_name,
-                sub_dict_name="teamsAppDefinition",
+            if any(
+                app.teams_app_definition and app.teams_app_definition.display_name == app_name
+                for app in user_apps or []
             ):
                 self.logger.info(
                     "M365 Teams app -> '%s' is already assigned to M365 user -> '%s' (%s). Trying to upgrade app...",
@@ -8305,15 +8248,15 @@ class Payload:
                         group_name,
                     )
                 else:
-                    response = self._m365.get_group(group_name=group_name)
-                    if response is None or "value" not in response or not response["value"]:
+                    m365_group = self._m365.get_group(group_name=group_name)
+                    if m365_group is None:
                         self.logger.error(
                             "Microsoft 365 group -> '%s' not found. Skipping...",
                             group_name,
                         )
                         success = False
                     else:
-                        group_id = response["value"][0]["id"]
+                        group_id = m365_group.id
 
                         # Check if user is already a member. We don't want
                         # to throw an error if the user is not found as a member
@@ -8402,15 +8345,15 @@ class Payload:
                         )
                         continue
 
-                    response = self._m365.get_group(group_name=parent_group_name)
-                    if response is None or "value" not in response or not response["value"]:
+                    parent_m365_group = self._m365.get_group(group_name=parent_group_name)
+                    if parent_m365_group is None:
                         self.logger.error(
                             "Microsoft 365 group -> '%s' not found. Skipping...",
                             group_name,
                         )
                         success = False
                         continue
-                    parent_group_id = response["value"][0]["id"]
+                    parent_group_id = parent_m365_group.id
 
                     # Check if user is already a member. We don't want
                     # to throw an error if the user is not found as a member:
@@ -8443,13 +8386,13 @@ class Payload:
                 # Make this user follow the SharePoint site of his/her department.
                 # We only do this for users that have a valid M365 license (SKU):
                 if group_name == user_department and user["m365_skus"]:
-                    group = self._m365.get_group(group_name=group_name)
-                    group_id = self._m365.get_result_value(response=group, key="id")
+                    m365_group = self._m365.get_group(group_name=group_name)
+                    group_id = m365_group.id if m365_group else None
                     if group_id:
                         group_site = self._m365.get_sharepoint_site_for_group(group_id=group_id)
-                        group_site_id = self._m365.get_result_value(response=group_site, key="id")
+                        group_site_id = group_site.id if group_site else None
                         if group_site_id:
-                            group_site_name = self._m365.get_result_value(response=group_site, key="name")
+                            group_site_name = group_site.name
                             # Make sure the user's mysite (drive) has been provisioned.
                             # This is a prerequisite for a user being able to follow a
                             # SharePoint site. For this to work we need "Files.ReadWrite"
@@ -8717,15 +8660,9 @@ class Payload:
         app_name = self._m365.config()["teamsAppName"]
         app_internal_id = self._m365.config()["teamsAppInternalId"]
         if not app_internal_id:
-            response = self._m365.get_teams_apps(
-                filter_expression="contains(displayName, '{}')".format(app_name),
-            )
+            apps = self._m365.get_teams_apps(query=M365TeamsAppQueryModel(display_name_contains=app_name))
             # Get the App catalog ID:
-            app_internal_id = self._m365.get_result_value(
-                response=response,
-                key="id",
-                index=0,
-            )
+            app_internal_id = apps[0].id if apps else None
         if not app_internal_id:
             self.logger.error("M365 Teams app -> '%s' not found in catalog!", app_name)
             return False
@@ -8760,16 +8697,12 @@ class Payload:
             # 1. Check if the tab is already assigned to the General channel.
             # This determines if we need to create or update the tab / app:
             app_name = self._m365.config()["teamsAppName"]
-            response = self._m365.get_team_channel_tabs(
+            tabs = self._m365.get_team_channel_tabs(
                 team_name=group_name,
                 channel_name="General",
             )
             # Check if tab is already there:
-            if self._m365.exist_result_item(
-                response=response,
-                key="displayName",
-                value=tab_name,
-            ):
+            if any(tab.display_name == tab_name for tab in tabs or []):
                 self.logger.info(
                     "M365 Teams app -> '%s' is already configured for M365 Team -> '%s' (tab -> '%s' does already exist). Updating it with new URLs and IDs...",
                     app_name,
@@ -8787,25 +8720,21 @@ class Payload:
                 update = False  # create new tab
 
             # 2. Determine the M365 Team ID. If the team is not found then skip:
-            response = self._m365.get_team(name=group_name)
-            team_id = self._m365.get_result_value(response=response, key="id", index=0)
+            team = self._m365.get_team(name=group_name)
+            team_id = team.id if team else None
             if not team_id:
                 self.logger.error("M365 Team -> '%s' not found!", group_name)
                 success = False
                 continue
 
             # 3. Install the App for the particular M365 Team (if it is not yet installed):
-            response = self._m365.get_teams_apps_of_team(
+            team_apps = self._m365.get_teams_apps_of_team(
                 team_id=team_id,
-                filter_expression="contains(teamsAppDefinition/displayName, '{}')".format(
-                    app_name,
-                ),
+                query=M365TeamsAppInstallationQueryModel(app_display_name_contains=app_name),
             )
-            if self._m365.exist_result_item(
-                response=response,
-                key="displayName",
-                value=app_name,
-                sub_dict_name="teamsAppDefinition",
+            if any(
+                app.teams_app_definition and app.teams_app_definition.display_name == app_name
+                for app in team_apps or []
             ):
                 self.logger.info(
                     "M365 Teams app -> '%s' is already installed for M365 Team -> '%s' (%s). Trying to upgrade app...",
@@ -9201,7 +9130,7 @@ class Payload:
             #
 
             site = self._m365.get_sharepoint_site_for_group(group_id=m365_group_id)
-            site_id = self._m365.get_result_value(response=site, key="id")
+            site_id = site.id if site else None
             if not site_id:
                 self.logger.info(
                     "M365 group -> '%s' has no M365 SharePoint site connected. Skipping...",
@@ -9209,7 +9138,7 @@ class Payload:
                 )
                 success = False
                 continue
-            site_name = self._m365.get_result_value(response=site, key="name")
+            site_name = site.name
 
             # Store the SharePoint site ID in the payload.
             group["m365_site_id"] = site_id
@@ -9232,12 +9161,7 @@ class Payload:
             site_page_id = None
             site_pages = self._m365.get_sharepoint_pages(site_id=site_id)
             if site_pages:
-                site_page_id = self._m365.lookup_result_value(
-                    response=site_pages,
-                    key="title",
-                    value=site_page_name,
-                    return_key="id",
-                )
+                site_page_id = next((page.id for page in site_pages if page.title == site_page_name), None)
                 if site_page_id:
                     self.logger.info(
                         "Found existing page -> '%s' (%s) for SharePoint site -> '%s' (%s).",
@@ -9249,7 +9173,7 @@ class Payload:
             if not site_page_id:
                 site_page = self._m365.add_sharepoint_page(site_id=site_id, page_name=site_page_name)
                 if site_page:
-                    site_page_id = self._m365.get_result_value(response=site_page, key="id")
+                    site_page_id = site_page.id
                     self.logger.info(
                         "Successfully created page -> '%s' (%s) for SharePoint site -> '%s' (%s).",
                         site_page_name,
@@ -9274,11 +9198,13 @@ class Payload:
             # Get all webparts on the page:
             site_webparts = self._m365.get_sharepoint_webparts(site_id=site_id, page_id=site_page_id)
             # Check if there's already a webpart for the OTCS browser:
-            site_webpart_id = self._m365.lookup_result_value(
-                response=site_webparts,
-                key="webPartType",
-                value="cecfdba4-2e82-4538-9436-dbd1c4c01a80",  # OTCS Browser Type
-                return_key="id",
+            site_webpart_id = next(
+                (
+                    webpart.id
+                    for webpart in site_webparts or []
+                    if webpart.web_part_type == "cecfdba4-2e82-4538-9436-dbd1c4c01a80"  # OTCS Browser Type
+                ),
+                None,
             )
             if site_webpart_id:
                 self.logger.info(
@@ -9436,7 +9362,7 @@ class Payload:
                 if response:
                     self.logger.info(
                         "Successfully added OTCS browser webpart -> '%s' to page -> '%s' (%s) on site ->'%s' (%s).",
-                        self._m365.get_result_value(response=response, key="id"),
+                        response.id,
                         site_page_name,
                         site_page_id,
                         site_name,
@@ -9470,18 +9396,18 @@ class Payload:
                     parent_id=folder_id,
                     item_type=self._otcs.ITEM_TYPE_URL,
                     item_name=item_name,
-                    url=site["webUrl"],
+                    url=site.web_url,
                 )
                 self.logger.info(
                     "Created URL item -> '%s' (%s).",
                     item_name,
-                    site["webUrl"],
+                    site.web_url,
                 )
             else:
                 self.logger.info(
                     "URL item -> '%s' (%s) does already exist.",
                     item_name,
-                    site["webUrl"],
+                    site.web_url,
                 )
         # end for group in self._groups:
 
@@ -10256,6 +10182,262 @@ class Payload:
 
     # end method definition
 
+    def prepare_transport_package(self, transport_package: dict) -> str | None:
+        """Get the local path of a transport package, download it if necessary.
+
+        Args:
+            transport_package (dict):
+                The payload item of the transport package.
+
+        Returns:
+            str | None:
+                The path of the transport package or None in case of an error.
+
+        """
+
+        url = transport_package.get("url")
+
+        # if the transport is not in the local file system
+        # but given by an URL we download it first:
+        if url and url.startswith("http"):
+            return self.download_transport_package(package_url=url)
+
+        return url
+
+    # end method definition
+
+    def unpack_transport_package_ahead(self, transport_package: dict) -> int | None:
+        """Upload and unpack a transport package before it is its turn to be deployed.
+
+        Errors are not fatal: the transport package is uploaded and unpacked
+        during its deployment in this case.
+
+        Args:
+            transport_package (dict):
+                The payload item of the transport package.
+
+        Returns:
+            int | None:
+                The ID of the workbench with the unpacked items or None.
+
+        """
+
+        name = transport_package.get("name")
+
+        try:
+            self.logger.info("Unpack transport -> '%s' ahead of its deployment...", name)
+            path = self.prepare_transport_package(transport_package=transport_package)
+            if not path:
+                return None
+            workbench_id, _ = self._otcs.unpack_transport(
+                package_url=path,
+                package_name=name,
+                replacements=transport_package.get("replacements"),
+                extractions=transport_package.get("extractions"),
+            )
+        except Exception:
+            self.logger.exception(
+                "Failed to unpack transport -> '%s' ahead. It is unpacked during its deployment instead.",
+                name,
+            )
+            return None
+
+        if workbench_id:
+            self.logger.info("Successfully unpacked transport -> '%s' ahead of its deployment.", name)
+
+        return workbench_id
+
+    # end method definition
+
+    def start_unpack_ahead(self, transport_packages: list, executor: ThreadPoolExecutor) -> dict[int, Future]:
+        """Start to unpack the transport packages with "unpack_ahead" in the background.
+
+        Args:
+            transport_packages (list):
+                The transport packages of a payload section.
+            executor (ThreadPoolExecutor):
+                The executor for the background jobs.
+
+        Returns:
+            dict[int, Future]:
+                The background jobs, id of the payload item -> job.
+
+        """
+
+        return {
+            id(transport_package): executor.submit(self.unpack_transport_package_ahead, transport_package)
+            for transport_package in transport_packages
+            if isinstance(transport_package, dict)
+            and transport_package.get("unpack_ahead")
+            and transport_package.get("enabled", True)
+            and transport_package.get("name")
+            and transport_package.get("url")
+        }
+
+    # end method definition
+
+    def finish_unpack_ahead(self, unpack_ahead: dict[int, Future]) -> None:
+        """Make sure that no transport package is being unpacked ahead any more.
+
+        Packages that are waiting to be unpacked are not started (they are unpacked
+        during their deployment), packages that are being unpacked are finished.
+
+        Args:
+            unpack_ahead (dict[int, Future]):
+                The background jobs, id of the payload item -> job.
+
+        """
+
+        for future in unpack_ahead.values():
+            future.cancel()
+        for future in unpack_ahead.values():
+            if not future.cancelled():
+                future.result()
+
+    # end method definition
+
+    def get_transport_package_batches(self, transport_packages: list) -> list[list[dict]]:
+        """Split the transport packages into batches that are deployed together.
+
+        Consecutive transport packages with the same non-empty "parallel_group"
+        form one batch. Every other transport package is a batch of its own.
+        The order of the payload is kept.
+
+        Args:
+            transport_packages (list):
+                The transport packages of a payload section.
+
+        Returns:
+            list[list[dict]]:
+                The batches in payload order.
+
+        """
+
+        batches: list[list[dict]] = []
+        current_group = None
+
+        for transport_package in transport_packages:
+            group = transport_package.get("parallel_group") if isinstance(transport_package, dict) else None
+            if group and batches and group == current_group:
+                batches[-1].append(transport_package)
+            else:
+                batches.append([transport_package])
+            current_group = group or None
+
+        return batches
+
+    # end method definition
+
+    def deploy_transport_package(
+        self,
+        transport_package: dict,
+        unpack_ahead: Future | None = None,
+    ) -> tuple[bool, bool, list | dict | None]:
+        """Deploy a single transport package of the payload.
+
+        Args:
+            transport_package (dict):
+                The payload item of the transport package.
+            unpack_ahead (Future | None, optional):
+                The background job that unpacks the transport package ahead of its deployment.
+                Defaults to None (the transport package is not unpacked ahead).
+
+        Returns:
+            tuple[bool, bool, list | dict | None]:
+                - True, if the payload item has been processed without errors, False otherwise.
+                - True, if the deployment in Content Server failed (relevant for stop_on_error).
+                - The extractions of a successfully deployed transport package (or None).
+
+        """
+
+        name = transport_package.get("name")
+        if not name:
+            self.logger.error(
+                "Transport package needs a name! Skipping to next transport...",
+            )
+            return (False, False, None)
+
+        # Check if transport package has been explicitly disabled in payload
+        # (enabled = false). In this case we skip the element:
+        if not transport_package.get("enabled", True):
+            self.logger.info(
+                "Payload for transport package -> '%s' is disabled. Skipping...",
+                name,
+            )
+            return (True, False, None)
+
+        url = transport_package.get("url")
+        if not url:
+            self.logger.error(
+                "Transport package -> '%s' needs a URL! Skipping to next transport...",
+                name,
+            )
+            return (False, False, None)
+
+        description = transport_package.get("description", "")
+        if not description:
+            self.logger.warning(
+                "Transport package -> '%s' is missing a description.",
+                name,
+            )
+
+        # Use the workbench if the transport package has been unpacked ahead:
+        workbench_id = None
+        if unpack_ahead and not unpack_ahead.cancel():
+            workbench_id = unpack_ahead.result()
+
+        if not workbench_id:
+            url = self.prepare_transport_package(transport_package=transport_package)
+            if not url:
+                return (False, False, None)
+
+        # For some transports there can be string replacements
+        # configured:
+        if "replacements" in transport_package:
+            replacements = transport_package["replacements"]
+            self.logger.info(
+                "Transport -> '%s' has replacements -> %s.",
+                name,
+                str(replacements),
+            )
+        else:
+            replacements = None
+
+        # For some transports there can be data extractions
+        # configured:
+        if "extractions" in transport_package:
+            extractions = transport_package["extractions"]
+            self.logger.info(
+                "Transport -> '%s' has extractions -> %s.",
+                name,
+                str(extractions),
+            )
+        else:
+            extractions = None
+
+        if description:
+            self.logger.info("Deploy transport -> '%s' ('%s')...", name, description)
+        else:
+            self.logger.info("Deploy transport -> '%s'...", name)
+
+        response = self._otcs.deploy_transport(
+            package_url=url,
+            package_name=name,
+            package_description=description,
+            replacements=replacements,
+            extractions=extractions,
+            workbench_id=workbench_id,
+        )
+        if response is None:
+            self.logger.error("Failed to deploy transport -> '%s'!", name)
+            return (False, True, None)
+
+        self.logger.info("Successfully deployed transport -> '%s'.", name)
+
+        return (True, False, extractions)
+
+    # end method definition
+
     @tracer.start_as_current_span(attributes=OTEL_TRACING_ATTRIBUTES, name="process_transport_packages")
     def process_transport_packages(
         self,
@@ -10271,6 +10453,13 @@ class Payload:
             - description (str, optional)
             - replacements (list | dict, optional)
             - extractions (list | dict, optional)
+            - parallel_group (str, optional) - consecutive transport packages with the same
+              group name are deployed in parallel (see setting transport_parallel_workers).
+              Packages without a group are deployed one after the other.
+            - unpack_ahead (bool, optional, default=False) - upload and unpack the transport package in the
+              background while earlier packages are deployed (see setting transport_unpack_ahead_workers)
+            - exclusive (bool, optional, default=False) - no transport package is unpacked in the
+              background while this one is deployed
 
         Args:
             transport_packages (list):
@@ -10303,96 +10492,85 @@ class Payload:
 
         success: bool = True
 
-        for transport_package in transport_packages:
-            name = transport_package.get("name")
-            if not name:
-                self.logger.error(
-                    "Transport package needs a name! Skipping to next transport...",
-                )
-                success = False
-                continue
+        max_workers = max(1, int(getattr(getattr(self, "_settings", None), "transport_parallel_workers", 1) or 1))
 
-            # Check if transport package has been explicitly disabled in payload
-            # (enabled = false). In this case we skip the element:
-            if not transport_package.get("enabled", True):
-                self.logger.info(
-                    "Payload for transport package -> '%s' is disabled. Skipping...",
-                    name,
-                )
-                continue
+        # Start to unpack the transport packages with "unpack_ahead" in the background:
+        unpack_workers = int(getattr(getattr(self, "_settings", None), "transport_unpack_ahead_workers", 0) or 0)
+        unpack_executor = ThreadPoolExecutor(
+            max_workers=max(1, unpack_workers),
+            thread_name_prefix="Unpack",
+        )
+        unpack_ahead: dict[int, Future] = {}
 
-            url = transport_package.get("url")
-            if not url:
-                self.logger.error(
-                    "Transport package -> '%s' needs a URL! Skipping to next transport...",
-                    name,
-                )
-                success = False
-                continue
-
-            description = transport_package.get("description", "")
-            if not description:
-                self.logger.warning(
-                    "Transport package -> '%s' is missing a description.",
-                    name,
+        try:
+            if unpack_workers > 0:
+                unpack_ahead = self.start_unpack_ahead(
+                    transport_packages=transport_packages,
+                    executor=unpack_executor,
                 )
 
-            # if the transport is not in the local file system
-            # but given by an URL we download it first:
-            if url.startswith("http"):
-                package_path = self.download_transport_package(package_url=url)
-                if not package_path:
-                    success = False
-                    continue
-                url = package_path
+            for batch in self.get_transport_package_batches(transport_packages=transport_packages):
+                # Don't unpack transport packages in the background while an exclusive one is deployed:
+                if any(isinstance(item, dict) and item.get("exclusive") for item in batch):
+                    self.finish_unpack_ahead(unpack_ahead=unpack_ahead)
 
-            # For some transports there can be string replacements
-            # configured:
-            if "replacements" in transport_package:
-                replacements = transport_package["replacements"]
-                self.logger.info(
-                    "Transport -> '%s' has replacements -> %s.",
-                    name,
-                    str(replacements),
-                )
-            else:
-                replacements = None
+                if len(batch) > 1 and max_workers > 1:
+                    # Deploy the transport packages of a parallel group concurrently.
+                    # The results are processed in the order of the payload.
+                    self.logger.info(
+                        "Deploy %d transport packages of parallel group -> '%s' with up to %d workers...",
+                        len(batch),
+                        batch[0].get("parallel_group"),
+                        min(max_workers, len(batch)),
+                    )
+                    stop_event = threading.Event()
 
-            # For some transports there can be data extractions
-            # configured:
-            if "extractions" in transport_package:
-                extractions = transport_package["extractions"]
-                self.logger.info(
-                    "Transport -> '%s' has extractions -> %s.",
-                    name,
-                    str(extractions),
-                )
-            else:
-                extractions = None
+                    def deploy_in_group(transport_package: dict, stop_event: threading.Event = stop_event) -> tuple:
+                        # Do not start further deployments after a failure if stop_on_error is enabled:
+                        if stop_event.is_set():
+                            return None
+                        result = self.deploy_transport_package(
+                            transport_package=transport_package,
+                            unpack_ahead=unpack_ahead.get(id(transport_package)),
+                        )
+                        if result[1] and self._stop_on_error:
+                            stop_event.set()
+                        return result
 
-            if description:
-                self.logger.info("Deploy transport -> '%s' ('%s')...", name, description)
-            else:
-                self.logger.info("Deploy transport -> '%s'...", name)
+                    with ThreadPoolExecutor(
+                        max_workers=min(max_workers, len(batch)),
+                        thread_name_prefix="Transport",
+                    ) as executor:
+                        results = list(executor.map(deploy_in_group, batch))
+                else:
+                    results = []
+                    for transport_package in batch:
+                        result = self.deploy_transport_package(
+                            transport_package=transport_package,
+                            unpack_ahead=unpack_ahead.get(id(transport_package)),
+                        )
+                        results.append(result)
+                        if result[1] and self._stop_on_error:
+                            break  # stop the for loop
 
-            response = self._otcs.deploy_transport(
-                package_url=url,
-                package_name=name,
-                package_description=description,
-                replacements=replacements,
-                extractions=extractions,
-            )
-            if response is None:
-                self.logger.error("Failed to deploy transport -> '%s'!", name)
-                success = False
-                if self._stop_on_error:
-                    break  # stop the for loop
-            else:
-                self.logger.info("Successfully deployed transport -> '%s'.", name)
-                # Save the extractions for later processing, e.g. in process_business_object_types()
-                if extractions:
-                    self.add_transport_extractions(extractions=extractions)
-        # end for transports
+                deploy_failed = False
+                for result in results:
+                    if result is None:  # not started because of stop_on_error
+                        continue
+                    package_success, package_deploy_failed, extractions = result
+                    if not package_success:
+                        success = False
+                    if package_deploy_failed:
+                        deploy_failed = True
+                    # Save the extractions for later processing, e.g. in process_business_object_types()
+                    if package_success and extractions:
+                        self.add_transport_extractions(extractions=extractions)
+                if deploy_failed and self._stop_on_error:
+                    break  # stop processing further transports
+            # end for transports
+        finally:
+            # Jobs are left over if the processing has been stopped because of an error:
+            unpack_executor.shutdown(wait=True, cancel_futures=True)
 
         self.write_status_file(
             success=success,
@@ -10672,7 +10850,7 @@ class Payload:
 
             # Upload photo to M365:
             response = self._m365.update_user_photo(user_id=user_m365_id, photo_path=photo_path)
-            if response is None:
+            if not response:
                 self.logger.error(
                     "Failed to upload photo for user -> '%s' to Microsoft 365!",
                     user_name,
@@ -10718,7 +10896,7 @@ class Payload:
                     user_id=m365_admin_email,
                     photo_path=photo_path,
                 )
-                if response is None:
+                if not response:
                     self.logger.warning("Failed to add photo for Microsoft 365 user -> '%s'!", m365_admin_email)
                 else:
                     self.logger.info(
@@ -12734,8 +12912,8 @@ class Payload:
             search_value=search_value,
             result_fields=["Id"],
         )
-        bo_id = self._salesforce.get_result_value(response=response, key="Id")
-        num_of_bos = int(response.get("totalSize", 0)) if (response is not None and "totalSize" in response) else 0
+        bo_id = response[0].id if response else None
+        num_of_bos = len(response) if response else 0
         if num_of_bos > 1:
             self.logger.warning(
                 "Salesforce lookup delivered %s business objects of type -> '%s'! Picking the first one with ID -> %s...",
@@ -12814,11 +12992,11 @@ class Payload:
             #
             # Now we try to create the Salesforce object
             #
-            response = self._salesforce.add_object(
+            response = self._salesforce.create_object(
                 object_type=object_type,
-                **parameter_dict,
+                data=parameter_dict,
             )
-            bo_id = self._salesforce.get_result_value(response=response, key="id")
+            bo_id = response.id if response else None
             if bo_id:
                 self.logger.info(
                     "Successfully created Salesforce business object with ID -> %s of type -> '%s'.",
@@ -12904,31 +13082,25 @@ class Payload:
 
         match object_type:
             case "Account" | "account" | "gw.account":
-                response = guidewire_object.search_account(
-                    attributes={search_field: search_value},
-                )
-                bo_id = guidewire_object.get_result_value(response=response, key="accountNumber")
+                results = guidewire_object.search_accounts(search={search_field: search_value})
+                bo_ids = [account.account_number for account in results or []]
             case "Policy" | "policy" | "gw.policy":
-                response = guidewire_object.search_policy(
-                    attributes={search_field: search_value},
-                    filter_field=filter_field,
-                    filter_value=filter_value,
-                )
-                bo_id = guidewire_object.get_result_value(response=response, key="policyNumber")
+                results = guidewire_object.search_policies(search={search_field: search_value})
+                if filter_field and filter_value is not None:
+                    results = [policy for policy in results or [] if policy.get_field(filter_field) == filter_value]
+                bo_ids = [policy.policy_number for policy in results or []]
             case "Claim" | "claim" | "gw.claim":
-                response = guidewire_object.search_claim(
-                    attributes={search_field: search_value},
-                )
-                bo_id = guidewire_object.get_result_value(response=response, key="claimNumber")
+                results = guidewire_object.search_claims(search={search_field: search_value})
+                bo_ids = [claim.claim_number for claim in results or []]
             case _:
                 self.logger.warning("Currently we only support lookup of 'Account' and 'Policy' objects in Guidewire!")
                 return None
 
-        num_of_bos = int(response.get("count", 0)) if (response is not None and "count" in response) else 0
-        if num_of_bos > 1:
+        bo_id = bo_ids[0] if bo_ids else None
+        if len(bo_ids) > 1:
             self.logger.warning(
                 "Guidewire lookup delivered %s business objects of type -> '%s'. Picking the first one with ID -> %s.",
-                str(num_of_bos),
+                str(len(bo_ids)),
                 str(object_type),
                 bo_id,
             )
@@ -22755,9 +22927,10 @@ class Payload:
                 sn_product_exclusions,
             )
 
-        if sn_base_url and (sn_auth_type == "basic") and (not sn_username or not sn_password):
+        if sn_base_url and (sn_auth_type in ("basic", "ad")) and (not sn_username or not sn_password):
             self.logger.error(
-                "ServiceNow basic authentication needs username and password in payload!",
+                "ServiceNow %s authentication needs username and password in payload!",
+                sn_auth_type,
             )
             return None
         if sn_base_url and (sn_auth_type == "oauth") and (not sn_client_id or not sn_client_secret):
@@ -22778,6 +22951,7 @@ class Payload:
             download_dir=sn_download_dir,
             product_exclusions=sn_product_exclusions,
             logger=self.logger,
+            sso_id=data_source.get("sn_sso_id", ""),
         )
 
         # 3. Authenticate at ServiceNow
@@ -22925,9 +23099,9 @@ class Payload:
 
     # end method definition
 
-    @tracer.start_as_current_span(attributes=OTEL_TRACING_ATTRIBUTES, name="process_bulk_datasource_pht")
-    def process_bulk_datasource_pht(self, data_source: dict) -> Data | None:
-        """Load data from OpenText PHT data source into the data frame of the Data class.
+    @tracer.start_as_current_span(attributes=OTEL_TRACING_ATTRIBUTES, name="process_bulk_datasource_sat")
+    def process_bulk_datasource_sat(self, data_source: dict) -> Data | None:
+        """Load data from OpenText SAT data source into the data frame of the Data class.
 
         See helper/data.py
 
@@ -22940,115 +23114,102 @@ class Payload:
                 Data class that includes a Pandas data frame. None in case of an error.
 
         Side Effects:
-            self._pht is set to the PHT object created by this method.
+            self._sat is set to the SAT object created by this method.
 
         """
 
         try:
-            from pyxecm_internal.pht import PHT
+            from pyxecm_internal.sat import SAT
         except ModuleNotFoundError:
             self.logger.info(
-                "Python module 'pyxecm_internal' not installed. Cannot process PHT data source!",
+                "Python module 'pyxecm_internal' not installed. Cannot process SAT data source!",
             )
             return None
 
-        # 1. Read and validate values from the data source payload:
-        pht_base_url = data_source.get("pht_base_url", "")
-        if not pht_base_url:
+        # 1. Read and validate values from the data source payload.
+        # The keys are sat_* (preferred) or the former pht_* (still supported):
+        def setting(name: str, default: str | list) -> str | list:
+            return data_source.get(f"sat_{name}") or data_source.get(f"pht_{name}") or default
+
+        sat_base_url = setting("base_url", "")
+        if not sat_base_url:
             self.logger.error(
-                "PHT base URL (pht_base_url) is not specified in payload of bulk data source. Cannot load data!",
+                "SAT base URL (sat_base_url or pht_base_url) is not specified in payload of bulk data source. "
+                "Cannot load data!",
             )
             return None
-        pht_username = data_source.get("pht_username", "")
-        if not pht_username:
+        sat_username = setting("username", "")
+        if not sat_username:
             self.logger.error(
-                "PHT username (pht_username) is not specified in payload of bulk data source. Cannot load data!",
+                "SAT username (sat_username or pht_username) is not specified in payload of bulk data source. "
+                "Cannot load data!",
             )
             return None
-        pht_password = data_source.get("pht_password", "")
-        if not pht_password:
+        sat_password = setting("password", "")
+        if not sat_password:
             self.logger.error(
-                "PHT password (pht_password) is not specified in payload of bulk data source. Cannot load data!",
+                "SAT password (sat_password or pht_password) is not specified in payload of bulk data source. "
+                "Cannot load data!",
             )
             return None
 
-        pht_business_unit_exclusions = data_source.get(
-            "pht_business_unit_exclusions",
-            [],
-        )
-        pht_business_unit_inclusions = data_source.get(
-            "pht_business_unit_inclusions",
-            [],
-        )
-        pht_product_exclusions = data_source.get("pht_product_exclusions", [])
-        pht_product_inclusions = data_source.get("pht_product_inclusions", [])
-        pht_product_category_exclusions = data_source.get(
-            "pht_product_category_exclusions",
-            [],
-        )
-        pht_product_category_inclusions = data_source.get(
-            "pht_product_category_inclusions",
-            [],
-        )
-        pht_product_status_exclusions = data_source.get(
-            "pht_product_status_exclusions",
-            [],
-        )
-        pht_product_status_inclusions = data_source.get(
-            "pht_product_status_inclusions",
-            [],
-        )
-        pht_product_attributes = data_source.get(
-            "pht_product_attributes",
-            [],
-        )
+        sat_business_unit_exclusions = setting("business_unit_exclusions", [])
+        sat_business_unit_inclusions = setting("business_unit_inclusions", [])
+        sat_product_exclusions = setting("product_exclusions", [])
+        sat_product_inclusions = setting("product_inclusions", [])
+        sat_product_category_exclusions = setting("product_category_exclusions", [])
+        sat_product_category_inclusions = setting("product_category_inclusions", [])
+        sat_product_status_exclusions = setting("product_status_exclusions", [])
+        sat_product_status_inclusions = setting("product_status_inclusions", [])
+        sat_product_attributes = setting("product_attributes", [])
 
         self.logger.info(
-            "Loading data from OpenText PHT -> %s (Product Hierarchy)...",
-            pht_base_url,
+            "Loading data from OpenText SAT -> %s (Software Asset Tracker)...",
+            sat_base_url,
         )
 
-        # 2. Creating the PHT object:
-        self._pht = PHT(
-            base_url=pht_base_url,
-            username=pht_username,
-            password=pht_password,
-            business_unit_exclusions=pht_business_unit_exclusions,
-            business_unit_inclusions=pht_business_unit_inclusions,
-            product_exclusions=pht_product_exclusions,
-            product_inclusions=pht_product_inclusions,
-            product_category_exclusions=pht_product_category_exclusions,
-            product_category_inclusions=pht_product_category_inclusions,
-            product_status_exclusions=pht_product_status_exclusions,
-            product_status_inclusions=pht_product_status_inclusions,
+        # 2. Creating the SAT object. SAT replaced PHT; the former pht_* payload keys still work.
+        # The former PHT access was a service account with HTTP basic authentication = SAT login "token".
+        # No default filters: PHT returned all business units and statuses unless the payload filters them.
+        self._sat = SAT(
+            base_url=sat_base_url,
+            username=sat_username,
+            password=sat_password,
+            auth="token",
+            default_business_unit=None,
+            default_product_statuses=None,
             logger=self.logger,
         )
-        if not self._pht:
-            self.logger.error("Failed to initialize PHT object!")
+        if not self._sat:
+            self.logger.error("Failed to initialize SAT object!")
             return None
 
-        # 3. Authenticate at PHT
-        token = self._pht.authenticate()
-        if not token:
+        # 3. Authenticate at SAT
+        if not self._sat.authenticate():
             self.logger.error(
-                "Failed to authenticate at OpenText PHT -> %s!",
-                pht_base_url,
+                "Failed to authenticate at OpenText SAT -> %s!",
+                sat_base_url,
             )
             return None
-        else:
-            self.logger.info(
-                "Successfully authenticated at OpenText PHT -> %s.",
-                pht_base_url,
-            )
+        self.logger.info(
+            "Successfully authenticated at OpenText SAT -> %s.",
+            sat_base_url,
+        )
 
-        # 4. Load the PHT product information into the Data object (Pandas DataFrame):
-        if not self._pht.load_products(attributes_to_extract=pht_product_attributes):
-            self.logger.error("Failure during load of OpenText PHT products!")
-            return None
-
-        data = self._pht.get_data()
+        # 4. Load the SAT product information into the Data object (Pandas DataFrame):
+        data = self._sat.get_product_data(
+            attributes_to_extract=sat_product_attributes,
+            business_unit_exclusions=sat_business_unit_exclusions,
+            business_unit_inclusions=sat_business_unit_inclusions,
+            product_exclusions=sat_product_exclusions,
+            product_inclusions=sat_product_inclusions,
+            product_category_exclusions=sat_product_category_exclusions,
+            product_category_inclusions=sat_product_category_inclusions,
+            product_status_exclusions=sat_product_status_exclusions,
+            product_status_inclusions=sat_product_status_inclusions,
+        )
         if data is None:
-            self.logger.error("Failure during load of OpenText PHT product data!")
+            self.logger.error("Failure during load of OpenText SAT product data!")
             return None
 
         return data
@@ -23528,7 +23689,7 @@ class Payload:
             - load_data_source/save_data_source (bool, optional)
             - filters/conditions (list, optional)
             - cleansings, explosions, column transformations (optional)
-            - type-specific source settings (csv/json/xml/excel/web/otcs/otmm/pht/servicenow/filesystem/nhc)
+            - type-specific source settings (csv/json/xml/excel/web/otcs/otmm/sat/servicenow/filesystem/nhc)
 
         Parse its properties and deliver a 'Data' object which is a wrapper for
         a Pandas data frame.
@@ -23632,11 +23793,11 @@ class Payload:
                         "Failure during load of OpenText Content Server items!",
                     )
                     return None
-            case "pht":
-                data = self.process_bulk_datasource_pht(data_source=data_source)
+            case "sat" | "pht":  # "pht" is the former name of the data source type
+                data = self.process_bulk_datasource_sat(data_source=data_source)
                 if data is None:
                     self.logger.error(
-                        "Failure during load of OpenText Product Hierarchy (PHT)!",
+                        "Failure during load of OpenText Software Asset Tracker (SAT)!",
                     )
                     return None
             case "nhc":
@@ -23673,7 +23834,7 @@ class Payload:
                     return None
             case _:
                 self.logger.error(
-                    "Illegal data source type. Types supported: 'excel', 'servicenow', 'otmm', 'otcs', 'pht', 'json', 'csv', 'xml', 'web', or 'filesystem'",
+                    "Illegal data source type. Types supported: 'excel', 'servicenow', 'otmm', 'otcs', 'sat' (or 'pht'), 'json', 'csv', 'xml', 'web', or 'filesystem'",
                 )
                 return None
 

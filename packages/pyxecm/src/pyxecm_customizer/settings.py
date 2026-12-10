@@ -1,7 +1,7 @@
 """Settings for Customizer execution."""
 
 __author__ = "Dr. Marc Diefenbruch"
-__copyright__ = "Copyright (C) 2024-2025, OpenText"
+__copyright__ = "Copyright (C) 2024-2026, OpenText"
 __credits__ = ["Kai-Philip Gatzweiler"]
 __maintainer__ = "Dr. Marc Diefenbruch"
 __email__ = "mdiefenb@opentext.com"
@@ -18,6 +18,13 @@ from pydantic_settings import (
     SettingsConfigDict,
     TomlConfigSettingsSource,
 )
+
+from .m365_settings import M365Settings
+from .sap_settings import SAPSettings
+
+# Former names of the settings groups that have their own modules now - kept for existing imports:
+CustomizerSettingsM365 = M365Settings
+CustomizerSettingsSAP = SAPSettings
 
 
 def build_http_url(hostname: str, scheme: str = "http", port: str | None = None) -> HttpUrl:
@@ -365,40 +372,6 @@ class CustomizerSettingsOTAWP(BaseModel):
     )
 
 
-class CustomizerSettingsM365(BaseModel):
-    """Class for M365 related settings."""
-
-    username: str = Field(
-        default="",
-        description="Username of the M365 tenant Admin.",
-        validation_alias=AliasChoices("username", "user"),
-    )
-    password: SecretStr = Field(default="", description="Password of the M365 tenant Admin.")
-    enabled: bool = Field(default=False, description="Enable/Disable the Microsoft 365 integration.")
-    tenant_id: str = Field(default="", description="Tenant ID of the Microsoft 365 tenant")
-    client_id: str = Field(default="", description="Client ID for the Microsoft 365 tenant.")
-    client_secret: str = Field(default="", description="Client Secret for the Microsoft 365 tenant.")
-    domain: str = Field(default="O365_DOMAIN", description="Base domain for the Microsoft 365 tenant.")
-    sku_id: str = Field(default="c7df2760-2c81-4ef7-b578-5b5392b571df")
-    update_teams_app: bool = Field(
-        default=False,
-        description="Automatically update the Teams App to the latest version if already exists.",
-    )
-    teams_app_name: str = Field(default="OpenText Extended ECM", description="Name of the Teams App")
-    teams_app_external_id: str = Field(
-        default="dd4af790-d8ff-47a0-87ad-486318272c7a",
-        description="External ID of the Teams App",
-    )
-    sharepoint_app_root_site: str = Field(default="")
-    sharepoint_app_client_id: str = Field(default="")
-    sharepoint_app_client_secret: str = Field(default="")
-
-    azure_storage_account: str | None = Field(default=None)
-    azure_storage_access_key: str | None = Field(default=None)
-    azure_function_url: str | None = Field(default=None)
-    azure_function_url_notification: str | None = Field(default=None)
-
-
 class CustomizerSettingsCoreShare(BaseModel):
     """Class for Core Share related settings."""
 
@@ -442,130 +415,6 @@ class CustomizerSettingsAVTS(BaseModel):
     base_url: HttpUrl | None = Field(
         default=None,
         validate_default=True,
-    )
-
-
-class CustomizerSettingsSAP(BaseModel):
-    """Class for SAP related settings."""
-
-    enabled: bool = Field(default=False, description="Enable/Disable the SAP integration")
-    username: str = Field(default="", description="Username of the SAP user (used for RFC and OData calls)")
-    password: SecretStr = Field(default=SecretStr(""), description="Password of the SAP user")
-    base_url: HttpUrl | None = Field(
-        default=None,
-        description="Base URL of the SAP system for OData REST API calls, e.g. 'https://s4.example.com:44300'",
-    )
-    verify_ssl: bool = Field(
-        default=True,
-        description="Verify the TLS certificate of the SAP system for OData calls",
-    )
-    ca_bundle: str = Field(
-        default="",
-        description=(
-            "Path to a PEM file with the CA certificates the TLS certificate of the SAP system is verified "
-            "against, e.g. the internal CA of the customer (mounted from a ConfigMap or secret). Only used for "
-            "the SAP system - unlike REQUESTS_CA_BUNDLE. If set, the certificate is always verified "
-            "(verify_ssl is ignored). Empty = the default CA bundle (certifi)."
-        ),
-    )
-    client: str = Field(default="100", description="SAP client ('Mandant'), used for RFC and OData")
-    lang: str = Field(default="EN", description="Logon language as two-character ISO code, used for RFC and OData")
-
-    system_id: str = Field(
-        default="",
-        description=(
-            "SAP system ID, e.g. 'TE1'. Used for the RFC logon and - by convention - as the name of the "
-            "OTCS external system of this SAP system"
-        ),
-    )
-    system_number: str = Field(default="00", description="SAP system number (RFC only)")
-    ashost: str = Field(
-        default="",
-        description="Hostname of the application server for direct application server logon (RFC only)",
-    )
-    mshost: str = Field(
-        default="",
-        description="Hostname of the message server for logon with load balancing (RFC only)",
-    )
-    msport: str = Field(default="3601", description="Port of the message server (RFC only)")
-    group: str = Field(default="PUBLIC", description="Logon group for logon with load balancing (RFC only)")
-    destination: str = Field(default="", description="RFC destination (RFC only)")
-    trace: str = Field(default="3", description="RFC trace level: 0=off, 1=brief, 2=verbose, 3=detailed, 4=full")
-
-    saml_idp_private_key_file: str = Field(
-        default="",
-        description=(
-            "Path to the PEM-encoded, unencrypted RSA private key (at least 2048 bits) of pyxecm's "
-            "SAML 2.0 identity provider. It signs the SAML assertions for principal propagation into "
-            "SAP (SAP.get_saml_assertion()). Whoever holds it can get an SAP access token for every "
-            "user the SAP-side NameID mapping reaches - mount it from a secret store. Created once per "
-            "deployment (see docs/pyxecm-customizer/sap-authentication.md). Requires the 'saml' extra. "
-            "Empty = principal propagation disabled."
-        ),
-    )
-    saml_idp_certificate_file: str = Field(
-        default="",
-        description=(
-            "Path to the PEM-encoded X.509 certificate of saml_idp_private_key_file. The SAP "
-            "administrator imports it in transaction SAML2 as the signing certificate of the trusted "
-            "identity provider. Checked against the private key and its expiry date at startup."
-        ),
-    )
-    saml_issuer: str = Field(
-        default="",
-        description=(
-            "Entity ID (provider name) of pyxecm's SAML 2.0 identity provider, as registered in "
-            "transaction SAML2, e.g. 'pyxecm-idp'. Required for principal propagation."
-        ),
-    )
-    saml_audience: str = Field(
-        default="",
-        description=(
-            "Provider name of the SAP system's local SAML 2.0 provider (transaction SAML2, 'Local "
-            "Provider' tab), e.g. 'S4HCLNT100'. Required for principal propagation."
-        ),
-    )
-    saml_recipient: str = Field(
-        default="",
-        description=(
-            "Recipient of the SAML assertions: the URL of the OAuth 2.0 token endpoint as SAP sees it, e.g. "
-            "'https://s4.internal.example.com:44300/sap/bc/sec/oauth2/token?sap-client=100'. Only needed if "
-            "pyxecm reaches SAP via a reverse proxy (e.g. SAP Web Dispatcher) under a different URL. "
-            "Empty = the token endpoint of base_url."
-        ),
-    )
-    saml_nameid_format: str = Field(
-        default="urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress",
-        description=(
-            "NameID format of the SAML assertions - must match the identity federation of pyxecm's "
-            "trusted provider in transaction SAML2. Default: e-mail address (the SAP user is found by "
-            "the e-mail address of the user)."
-        ),
-    )
-    oauth_client_id: str = Field(
-        default="",
-        description=(
-            "OAuth 2.0 client ID for principal propagation, registered in transaction SOAUTH2 - the user "
-            "name of the SU01 system user that represents pyxecm (see SAP.get_oauth_access_token())."
-        ),
-    )
-    oauth_client_secret: SecretStr = Field(
-        default=SecretStr(""),
-        description=(
-            "Password of the SU01 system user of oauth_client_id (SOAUTH2 client authentication "
-            "'Password'). It authenticates pyxecm as application - it is not an end user's password."
-        ),
-    )
-    oauth_scope: str = Field(
-        default="",
-        description=(
-            "Space-separated SAP OAuth 2.0 scope IDs requested for the access tokens, e.g. "
-            "'ZAPI_MAINTENANCEORDER_0002 OV4:API_PURCHASEORDER_2' - one per OData service that is "
-            "called with the token. Empty = the scopes of all services in SAP_ODATA_SERVICES "
-            "(see get_oauth_scope()). SAP grants the requested scopes that the OAuth client (SOAUTH2) "
-            "and the user (S_SCOPE) are authorized for, so one list fits all users - set it only if "
-            "the scope IDs of the SAP system differ from the ones in SAP_ODATA_SERVICES."
-        ),
     )
 
 
@@ -645,6 +494,18 @@ class Settings(BaseSettings):
         description="Stop the payload processing when an error during the transport package deployment occurs. This can be useful for debugging, to identify missing dependencies.",
     )
 
+    transport_parallel_workers: int = Field(
+        default=4,
+        ge=1,
+        description="Maximum number of transport packages that are deployed in parallel. Only consecutive transport packages with the same 'parallel_group' in the payload are deployed in parallel. Set to 1 to always deploy one transport package after the other.",
+    )
+
+    transport_unpack_ahead_workers: int = Field(
+        default=2,
+        ge=0,
+        description="Maximum number of transport packages that are unpacked ahead of their deployment at the same time. Only transport packages with 'unpack_ahead' in the payload are unpacked ahead. Set to 0 to never unpack transport packages ahead.",
+    )
+
     status_file_check: bool = Field(
         default=True,
         description="Check for previous execution of a payload section, set to False to force the execution",
@@ -682,13 +543,13 @@ class Settings(BaseSettings):
     otiv: CustomizerSettingsOTIV = CustomizerSettingsOTIV()
     k8s: CustomizerSettingsK8S = CustomizerSettingsK8S()
     otawp: CustomizerSettingsOTAWP = CustomizerSettingsOTAWP()
-    m365: CustomizerSettingsM365 = CustomizerSettingsM365()
+    m365: M365Settings = M365Settings()
     coreshare: CustomizerSettingsCoreShare = CustomizerSettingsCoreShare()
     aviator: CustomizerSettingsAviator = CustomizerSettingsAviator()
     otkd: CustomizerSettingsKnowledgeDiscovery = CustomizerSettingsKnowledgeDiscovery()
     avts: CustomizerSettingsAVTS = CustomizerSettingsAVTS()
     otmm: CustomizerSettingsOTMM = CustomizerSettingsOTMM()
-    sap: CustomizerSettingsSAP = CustomizerSettingsSAP()
+    sap: SAPSettings = SAPSettings()
 
     model_config = SettingsConfigDict(
         toml_file="config.toml",

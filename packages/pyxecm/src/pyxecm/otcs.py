@@ -9940,9 +9940,21 @@ class OTCS:
 
     @tracer.start_as_current_span(attributes=OTEL_TRACING_ATTRIBUTES, name="get_node_facets")
     def get_node_facets(
-        self, node_id: int, facet_values: dict[int, str] | None = None, facet_values_limit: int | None = None
+        self,
+        node_id: int,
+        facet_values: dict[int, str] | None = None,
+        facet_values_limit: int | None = None,
+        multilingual: bool = False,
     ) -> dict | None:
         """Get facets configured / enabled for a node.
+
+        The facets are nodes (type 904 - 'Facet'). Their 'name' is in the metadata language of the
+        calling user (see the section "Multilingual metadata" in the module documentation). The facet
+        values do not depend on the facet names: 'value' is the technical value to filter with (see
+        get_nodes_by_parent_and_filters()) - the same for all metadata languages - and 'name' its
+        display name. For category attributes both are the stored attribute value, for other facets
+        'value' can be an ID or code whose 'name' is translated (e.g. the workspace type) or not (e.g.
+        the relative dates). Live-verified with OTCM 26.2 with an 'en' and a 'de' user.
 
         Args:
             node_id (int):
@@ -9954,10 +9966,19 @@ class OTCS:
                 '{facet id}:{value1}|{value2}|...' e.g. &where_facet=2101:331&where_facet=2100:23|9|17|20
             facet_values_limit (int | None, optional):
                 The maximum number of facet values to retrieve per facet.
+            multilingual (bool, optional):
+                If True, each facet gets a 'name_multilingual' with its names in all metadata
+                languages (from the facet nodes, read with get_node_names_multilingual() - one
+                additional request). Languages without a name are left out - facets without a
+                translation (e.g. most of the system facets) have only one language. This finds a
+                facet by a name from another source than the calling user, e.g. an attribute name
+                typed by a user in another language. Defaults to False.
 
         Returns:
             dict | None:
                 Information of the Node facets or None if the request fails.
+                With multilingual=True each facet has an additional key 'name_multilingual',
+                e.g. {'de': 'Fälligkeit', 'en': 'Due Date'}.
 
         Example:
         {
@@ -10055,7 +10076,7 @@ class OTCS:
             request_url,
         )
 
-        return self.do_request(
+        response = self.do_request(
             url=request_url,
             method="GET",
             headers=request_header,
@@ -10064,6 +10085,14 @@ class OTCS:
                 node_id,
             ),
         )
+
+        if multilingual and response:
+            facets = ((response.get("results") or {}).get("data") or {}).get("facets") or {}
+            names = self.get_node_names_multilingual(node_ids=[int(facet_id) for facet_id in facets]) or {}
+            for facet_id, facet in facets.items():
+                facet["name_multilingual"] = names.get(int(facet_id), {})
+
+        return response
 
     # end method definition
 

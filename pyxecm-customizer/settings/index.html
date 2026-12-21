@@ -23,7 +23,7 @@
       
       
       <link rel="icon" href="https://avatars.githubusercontent.com/u/6463527?s=200&v=4">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -55,7 +55,7 @@
     
       <link rel="stylesheet" href="../../assets/_mkdocstrings.css">
     
-    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -5089,10 +5089,10 @@ They can either be specified as environment variables, or as customizerSettings 
 </span><span id="__span-0-23"><a id="__codelineno-0-23" name="__codelineno-0-23" href="#__codelineno-0-23"></a># STOP_ON_ERROR=False
 </span><span id="__span-0-24"><a id="__codelineno-0-24" name="__codelineno-0-24" href="#__codelineno-0-24"></a>
 </span><span id="__span-0-25"><a id="__codelineno-0-25" name="__codelineno-0-25" href="#__codelineno-0-25"></a># Maximum number of transport packages that are deployed in parallel. Only consecutive transport packages with the same 'parallel_group' in the payload are deployed in parallel. Set to 1 to always deploy one transport package after the other.
-</span><span id="__span-0-26"><a id="__codelineno-0-26" name="__codelineno-0-26" href="#__codelineno-0-26"></a># TRANSPORT_PARALLEL_WORKERS=4
+</span><span id="__span-0-26"><a id="__codelineno-0-26" name="__codelineno-0-26" href="#__codelineno-0-26"></a># TRANSPORT_PARALLEL_WORKERS=1
 </span><span id="__span-0-27"><a id="__codelineno-0-27" name="__codelineno-0-27" href="#__codelineno-0-27"></a>
 </span><span id="__span-0-28"><a id="__codelineno-0-28" name="__codelineno-0-28" href="#__codelineno-0-28"></a># Maximum number of transport packages that are unpacked ahead of their deployment at the same time. Only transport packages with 'unpack_ahead' in the payload are unpacked ahead. Set to 0 to never unpack transport packages ahead.
-</span><span id="__span-0-29"><a id="__codelineno-0-29" name="__codelineno-0-29" href="#__codelineno-0-29"></a># TRANSPORT_UNPACK_AHEAD_WORKERS=2
+</span><span id="__span-0-29"><a id="__codelineno-0-29" name="__codelineno-0-29" href="#__codelineno-0-29"></a># TRANSPORT_UNPACK_AHEAD_WORKERS=0
 </span><span id="__span-0-30"><a id="__codelineno-0-30" name="__codelineno-0-30" href="#__codelineno-0-30"></a>
 </span><span id="__span-0-31"><a id="__codelineno-0-31" name="__codelineno-0-31" href="#__codelineno-0-31"></a># Check for previous execution of a payload section, set to False to force the execution
 </span><span id="__span-0-32"><a id="__codelineno-0-32" name="__codelineno-0-32" href="#__codelineno-0-32"></a># STATUS_FILE_CHECK=True
@@ -5135,7 +5135,7 @@ They can either be specified as environment variables, or as customizerSettings 
 </span><span id="__span-0-69"><a id="__codelineno-0-69" name="__codelineno-0-69" href="#__codelineno-0-69"></a># Enable the OTDS Audit
 </span><span id="__span-0-70"><a id="__codelineno-0-70" name="__codelineno-0-70" href="#__codelineno-0-70"></a># OTDS__ENABLE_AUDIT=True
 </span><span id="__span-0-71"><a id="__codelineno-0-71" name="__codelineno-0-71" href="#__codelineno-0-71"></a>
-</span><span id="__span-0-72"><a id="__codelineno-0-72" name="__codelineno-0-72" href="#__codelineno-0-72"></a># Switch to disable the default OTDS password policy
+</span><span id="__span-0-72"><a id="__codelineno-0-72" name="__codelineno-0-72" href="#__codelineno-0-72"></a># Disable OTDS password expiry by default. A passwordPolicies payload can override it.
 </span><span id="__span-0-73"><a id="__codelineno-0-73" name="__codelineno-0-73" href="#__codelineno-0-73"></a># OTDS__DISABLE_PASSWORD_POLICY=True
 </span><span id="__span-0-74"><a id="__codelineno-0-74" name="__codelineno-0-74" href="#__codelineno-0-74"></a>
 </span><span id="__span-0-75"><a id="__codelineno-0-75" name="__codelineno-0-75" href="#__codelineno-0-75"></a># URL of the OTDS service
@@ -5577,10 +5577,10 @@ They can either be specified as environment variables, or as customizerSettings 
 <p><em>Optional</em>, default value: <code>False</code></p>
 <p>Stop the payload processing when an error during the transport package deployment occurs. This can be useful for debugging, to identify missing dependencies.</p>
 <h3 id="transport_parallel_workers"><code>TRANSPORT_PARALLEL_WORKERS</code><a class="headerlink" href="#transport_parallel_workers" title="Permanent link">&para;</a></h3>
-<p><em>Optional</em>, default value: <code>4</code></p>
+<p><em>Optional</em>, default value: <code>1</code></p>
 <p>Maximum number of transport packages that are deployed in parallel. Only consecutive transport packages with the same 'parallel_group' in the payload are deployed in parallel. Set to 1 to always deploy one transport package after the other.</p>
 <h3 id="transport_unpack_ahead_workers"><code>TRANSPORT_UNPACK_AHEAD_WORKERS</code><a class="headerlink" href="#transport_unpack_ahead_workers" title="Permanent link">&para;</a></h3>
-<p><em>Optional</em>, default value: <code>2</code></p>
+<p><em>Optional</em>, default value: <code>0</code></p>
 <p>Maximum number of transport packages that are unpacked ahead of their deployment at the same time. Only transport packages with 'unpack_ahead' in the payload are unpacked ahead. Set to 0 to never unpack transport packages ahead.</p>
 <h3 id="status_file_check"><code>STATUS_FILE_CHECK</code><a class="headerlink" href="#status_file_check" title="Permanent link">&para;</a></h3>
 <p><em>Optional</em>, default value: <code>True</code></p>
@@ -5625,7 +5625,7 @@ They can either be specified as environment variables, or as customizerSettings 
 <p>Enable the OTDS Audit</p>
 <h3 id="otds__disable_password_policy"><code>OTDS__DISABLE_PASSWORD_POLICY</code><a class="headerlink" href="#otds__disable_password_policy" title="Permanent link">&para;</a></h3>
 <p><em>Optional</em>, default value: <code>True</code></p>
-<p>Switch to disable the default OTDS password policy</p>
+<p>Disable OTDS password expiry by default. A passwordPolicies payload can override it.</p>
 <h3 id="otds__url"><code>OTDS__URL</code><a class="headerlink" href="#otds__url" title="Permanent link">&para;</a></h3>
 <p><em>Optional</em>, default value: <code>None</code></p>
 <p>URL of the OTDS service</p>

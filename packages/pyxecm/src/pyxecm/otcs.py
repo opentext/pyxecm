@@ -3,12 +3,66 @@
 This includes Users, Groups, Nodes, Workspaces, Business Administration,
 System Administration, ...
 
+Multilingual metadata:
+    OTCS delivers multilingual metadata (node names and descriptions, category, set and
+    attribute names) in the metadata language of the calling user. The 'name' field of a
+    REST response is filled per request (live-verified with OTCM 26.2):
+
+    1. the name in the metadata language of the calling user (see get_user_metadata_language()),
+    2. if the node has no name in that language: the name in the system default metadata
+       language (see get_system_default_metadata_language()),
+    3. if it has no name in that language either: a name the node has in another language
+       (e.g. a node that was created by a user with another metadata language).
+
+    'name' is never empty - but 'name_multilingual' does not need to have a value for the
+    system default metadata language. In the category metadata of a node the 'name_multilingual'
+    of the category entry can differ from the current category name, while the ones of the sets
+    and attributes are reliable (see get_node_categories() for why). A change of the metadata
+    language of a user is effective with the next request (no new login required).
+
+    Consequences: the names in responses depend on the calling user, so names read by one user
+    (e.g. a technical user) cannot be used to look up items for a user with another metadata
+    language - use IDs instead. All name-based methods (e.g. get_node_category_definition(),
+    get_category_value_by_name(), get_subnodes() with filter_name) compare the given names
+    with 'name' only (case-sensitive) - get_node_category_definition() can also compare
+    case-insensitive and with the category names in all languages (exact_match, multilingual,
+    language). Exception: 'wksp_type_name' of workspace types is not multilingual - it is the
+    same for all users; the translations are in 'wksp_type_names'
+    (see get_workspace_type_by_name()). The business properties of a workspace have both: the
+    'workspace_type_name' in the metadata language of the calling user and the
+    'workspace_type_name_multilingual' (see get_workspace(), which requests them by default).
+
+    Where the names in all languages are (live-verified with OTCM 26.2 - details in the methods):
+
+    * Node names and descriptions: 'name_multilingual' / 'description_multilingual' of the node
+      properties (get_node(), get_subnodes(), get_workspace(), get_nodes()) - current and reliable.
+      For many nodes in one request: get_node_names_multilingual().
+    * Category names: 'name_multilingual' of the category node (get_node_names_multilingual()) -
+      NOT the 'name_multilingual' of the category entry in the category metadata of a node: the
+      category node can be renamed without a new version of the category definition.
+    * Set and attribute names of a category: 'name_multilingual' of the set and attribute entries
+      in the category metadata of a node that uses the latest version of the category definition
+      (get_node_categories(), get_node_category(), get_node() / get_workspace() with
+      fields="categories" and metadata) - for each language it has exactly the name a user with
+      that metadata language gets; missing languages fall back like 'name'. The category forms
+      (get_node_category_form(), get_node_create_form(), get_workspace_create_form()) and the SOAP
+      get_category_definition() have the names only in the language of the calling user (the
+      header 'Accept-Language' and a parameter 'metadata_language' change nothing).
+    * Workspace type names: 'wksp_type_names' (get_workspace_types(), get_workspace_type_details())
+      and 'workspace_type_name_multilingual' in the business properties of a workspace
+      (get_workspace()). The v1 get_workspace_type() has only the fixed name.
+    * Workspace template names: not in the workspace type APIs (only 'id', 'name', 'subtype' per
+      template, with expand_templates) - use get_node_names_multilingual() with the template IDs.
+    * Values of translatable attributes ('multilingual': True in the category metadata or form
+      schema): an additional data key '<attribute key>_multilingual' with the value per language.
+      extract_category_data() skips these keys (it returns the value in the caller's language).
+
 The documentation for the used REST APIs can be found here:
     - [https://developer.opentext.com](https://developer.opentext.com/ce/products/extended-ecm)
 """
 
 __author__ = "Dr. Marc Diefenbruch"
-__copyright__ = "Copyright (C) 2024-2025, OpenText"
+__copyright__ = "Copyright (C) 2024-2026, OpenText"
 __credits__ = ["Kai-Philip Gatzweiler"]
 __maintainer__ = "Dr. Marc Diefenbruch"
 __email__ = "mdiefenb@opentext.com"
@@ -3038,7 +3092,13 @@ class OTCS:
         Derives the language from the server's ``metadata_languages`` list by finding
         the entry with ``'default': True`` (e.g. ``{'default': True, 'language_code': 'en'}`` → ``'en'``).
 
-        This is the language in which ``wksp_type_name`` and other default metadata fields are stored.
+        Users without an own metadata language get multilingual metadata (node names, category and
+        attribute names) in this language - see get_user_metadata_language(). It is also the first
+        fallback for names that have no translation into the metadata language of the user - but a
+        node does not need to have a name in this language (see the section "Multilingual metadata"
+        in the module documentation). Note that ``wksp_type_name``
+        is not multilingual: it is the same for all users, whatever their or the system's language
+        (live-verified with OTCM 26.2) - the translations are in ``wksp_type_names``.
 
         The result is cached because the system language does not change at runtime.
 
@@ -3077,6 +3137,51 @@ class OTCS:
                 return lang.get("language_code")
 
         return None
+
+    # end method definition
+
+    @tracer.start_as_current_span(attributes=OTEL_TRACING_ATTRIBUTES, name="get_system_metadata_languages")
+    def get_system_metadata_languages(self) -> list[str] | None:
+        """Get the metadata languages of the Content Server system as 2-letter ISO 639-1 codes.
+
+        Derives the languages from the server's ``metadata_languages`` list, e.g.
+        ``[{'default': False, 'display_name': 'Deutsch', 'language_code': 'de'},
+        {'default': True, 'display_name': 'English', 'language_code': 'en'}, ...]`` → ``['de', 'en', ...]``.
+        These are the languages a user can select as metadata language (see set_user_metadata_language())
+        and the languages of multilingual metadata like 'name_multilingual' (see the section
+        "Multilingual metadata" in the module documentation). The default one is delivered by
+        get_system_default_metadata_language().
+
+        The result is cached because the metadata languages do not change at runtime.
+
+        Returns:
+            list[str] | None:
+                Two-letter language codes (e.g. ['de', 'en', 'fr']),
+                or None if the server info cannot be retrieved.
+
+        """
+
+        languages = self.__get_system_metadata_languages_cached()
+        if languages is None:
+            self.__get_system_metadata_languages_cached.cache_clear()
+
+        return languages
+
+    @cache
+    def __get_system_metadata_languages_cached(self) -> list[str] | None:
+        response = self.get_server_info()
+        if not response:
+            return None
+
+        server_info = response.get("server")
+        if not server_info:
+            return None
+
+        metadata_languages = server_info.get("metadata_languages")
+        if not metadata_languages:
+            return None
+
+        return [lang.get("language_code") for lang in metadata_languages if lang.get("language_code")]
 
     # end method definition
 
@@ -4349,6 +4454,95 @@ class OTCS:
             timeout=None,
             failure_message="Failed to get profile of current user",
         )
+
+    # end method definition
+
+    @tracer.start_as_current_span(attributes=OTEL_TRACING_ATTRIBUTES, name="get_user_metadata_language")
+    def get_user_metadata_language(self) -> str | None:
+        """Get the metadata language of the authenticated user as a 2-letter ISO 639-1 code.
+
+        OTCS delivers multilingual metadata (node names like category and template names, category
+        attribute names, ...) in the metadata language of the calling user - names without a translation
+        into that language in the system default metadata language or, if they have no name in that
+        language either, in another language (see the section "Multilingual metadata" in the module
+        documentation). The workspace type name ('wksp_type_name') is not multilingual.
+        The language is a user preference ('metadataLang' in the 'General' section of
+        /api/v2/members/preferences, see get_user_profile()). If the user has not set a language,
+        the system default metadata language applies (see get_system_default_metadata_language()).
+        To change the language use set_user_metadata_language().
+
+        IMPORTANT: this method needs to be called by the authenticated user - there is no REST API
+        to read the preferences of another user. The result is not cached as the user can change
+        the preference at any time.
+
+        Returns:
+            str | None:
+                Two-letter language code (e.g. 'en', 'de', 'fr'), or None if neither the
+                user preference nor the system default can be determined.
+
+        """
+
+        response = self.get_user_profile()
+
+        # The preferences are a list of sections - not a dict keyed by the section name.
+        # Each section names itself in 'config_name', e.g.:
+        # {'results': [
+        #     {'data': {'config_name': 'SmartUI', 'preferences': {...}}},
+        #     {'data': {'config_name': 'General', 'preferences': {'metadataLang': 'de', ...}}},
+        #     ...
+        # ]}
+        # The order of the sections is not guaranteed, so we have to search for the
+        # 'General' section instead of accessing it by its position:
+        for result in (response or {}).get("results") or []:
+            data = result.get("data") or {}
+            if data.get("config_name") != "General":
+                continue
+            language = (data.get("preferences") or {}).get("metadataLang")
+            if language:
+                return language
+            break
+
+        return self.get_system_default_metadata_language()
+
+    # end method definition
+
+    @tracer.start_as_current_span(attributes=OTEL_TRACING_ATTRIBUTES, name="set_user_metadata_language")
+    def set_user_metadata_language(self, language: str) -> dict | None:
+        """Set the metadata language of the authenticated user.
+
+        This is the counterpart of get_user_metadata_language(): it updates the user preference
+        'metadataLang' in the 'General' section of /api/v2/members/preferences
+        (see update_user_profile()). OTCS sets 'metadataLangType' to the same value.
+
+        The language must be one of the metadata languages of the system (see
+        get_system_metadata_languages()). It is checked before the update because OTCS rejects an unknown
+        language with "400 - ERRORGETTINGUSERLANGUAGE" but still writes it to 'metadataLangType'
+        (live-verified with OTCM 26.2).
+
+        IMPORTANT: this method needs to be called by the authenticated user - there is no REST API
+        to change the preferences of another user.
+
+        Args:
+            language (str):
+                Two-letter language code of a metadata language of the system (e.g. 'en', 'de', 'fr').
+
+        Returns:
+            dict | None:
+                Response of the preferences update, or None if the language is not a metadata
+                language of the system or the update failed.
+
+        """
+
+        language_codes = self.get_system_metadata_languages() or []
+        if language not in language_codes:
+            self.logger.error(
+                "Cannot set metadata language -> '%s' for current user; it is not a metadata language of the system -> %s",
+                language,
+                language_codes,
+            )
+            return None
+
+        return self.update_user_profile(field="metadataLang", value=language, config_section="General")
 
     # end method definition
 
@@ -7292,6 +7486,21 @@ class OTCS:
         workspace type name ("wksp_type_name"), but no workspace type ID - and this REST API does not
         support business properties. Use get_workspace() with "business_properties" for the ID.
 
+        Name and description are multilingual (live-verified with OTCM 26.2):
+        * 'name_multilingual' has the names of the node per metadata language
+          (e.g. {'de': 'Auflage Workspace', 'en': 'Condition Workspace', 'fr': '', ...}).
+          It does not need to have a value for the system default metadata language
+          (e.g. a node created by a user with metadata language 'de' may only have a 'de' name).
+        * 'name' is filled per request for the calling user: the name in the metadata
+          language of the user (see get_user_metadata_language()), if the node has no
+          name in that language the name in the system default metadata language (see
+          get_system_default_metadata_language()), and if it has no name in that language
+          either a name the node has in another language. 'name' is never empty.
+        * 'description_multilingual' has the descriptions per metadata language
+          ('description' is the one for the calling user - the fallback is not verified).
+        So the same node has different names for users with different metadata languages.
+        See also the section "Multilingual metadata" in the module documentation.
+
         Args:
             node_id (int):
                 The ID of the node to retrieve.
@@ -7435,6 +7644,17 @@ class OTCS:
     @tracer.start_as_current_span(attributes=OTEL_TRACING_ATTRIBUTES, name="get_nodes")
     def get_nodes(self, node_ids: list[int], fields: str | list | None = None) -> dict | None:
         """Get multiple nodes based on their node IDs.
+
+        REST API: POST /api/v2/nodes/list (body: {"ids": [...], "fields": ...})
+
+        Behavior (live-verified with OTCM 26.2):
+        * All nodes are delivered with one request (verified with more than 20 IDs; no limit is
+          documented) - the results are a list.
+        * Sub-fields work, e.g. fields="properties{id,name_multilingual}" delivers only these two
+          properties per node (see get_node_names_multilingual()).
+        * IDs of nodes that do not exist (or the calling user cannot see) are silently left out -
+          no error; with only such IDs the results are an empty list.
+        * An empty list of IDs is an error (None).
 
         Args:
             node_ids (list[int]):
@@ -7638,6 +7858,64 @@ class OTCS:
             timeout=None,
             failure_message="Failed to get nodes with IDs -> {}".format(node_ids),
         )
+
+    # end method definition
+
+    @tracer.start_as_current_span(attributes=OTEL_TRACING_ATTRIBUTES, name="get_node_names_multilingual")
+    def get_node_names_multilingual(self, node_ids: list[int]) -> dict[int, dict[str, str]] | None:
+        """Get the names of nodes in all metadata languages - with one request.
+
+        Use it where a REST API delivers names only in the metadata language of the calling user
+        (see the section "Multilingual metadata" in the module documentation), e.g.:
+        * workspace templates - get_workspace_types() and get_workspace_type_details() deliver per
+          template only 'id', 'name' and 'subtype' (no 'name_multilingual'),
+        * category names - the category node has the current names in all languages, while the
+          'name_multilingual' of the category entry in the category metadata of a node can differ:
+          renaming the category node creates no new version of the category definition (see
+          get_node_categories()).
+
+        The names come from 'name_multilingual' of the node properties, requested with
+        get_nodes() and fields="properties{id,name_multilingual}" (live-verified with OTCM 26.2).
+        Languages without a name are left out - a node does not need to have a name in every
+        language, not even in the system default metadata language (e.g. only a German name).
+
+        REST API: POST /api/v2/nodes/list
+
+        Args:
+            node_ids (list[int]):
+                The IDs of the nodes.
+
+        Returns:
+            dict[int, dict[str, str]] | None:
+                The names per node ID and metadata language. Nodes that do not exist (or the
+                calling user cannot see) are not included. An empty dict if node_ids is empty,
+                None if the request fails.
+
+        Example:
+            ```json
+            {
+                4711: {'de': 'Kunden-Workspace', 'en': 'Customer Workspace'},
+                4712: {'de': 'Lieferanten-Workspace'}
+            }
+            ```
+
+        """
+
+        if not node_ids:
+            return {}
+
+        response = self.get_nodes(node_ids=node_ids, fields="properties{id,name_multilingual}")
+        if response is None:
+            return None
+
+        names = {}
+        for node in response.get("results") or []:
+            properties = node["data"]["properties"]
+            names[properties["id"]] = {
+                language: name for language, name in (properties.get("name_multilingual") or {}).items() if name
+            }
+
+        return names
 
     # end method definition
 
@@ -16160,6 +16438,13 @@ class OTCS:
         In both versions 'templates' is only included if expand_templates=True and 'wksp_info'
         is only included if expand_workspace_info=True.
 
+        Multilingual names (live-verified with OTCM 26.2): the workspace type names in all metadata
+        languages are in 'wksp_type_names' ('wksp_type_name' is the same for all users, see the
+        section "Multilingual metadata" in the module documentation). Each template has only 'id',
+        'name' (in the metadata language of the calling user) and 'subtype' - no 'name_multilingual',
+        whatever the query parameters. Use get_node_names_multilingual() with the template IDs to get
+        the template names in all metadata languages (one request for all templates).
+
         This endpoint may throw an HTTP 500 error if no workspace types are in OTCS.
 
         Args:
@@ -16451,16 +16736,18 @@ class OTCS:
     ) -> dict | None:
         """Get workspace type configured in OTCS (V1 REST API).
 
-        This REST API is very basic. It only delivers the type name, the icon and
+        This V1 REST API is very basic. It only delivers the type name, the icon and
         the policies flag for the type ID - also in OTCS 26.4. It is a V1 API. Thus the
         response cannot be processed by the get_result_value() method. Use
         get_workspace_type_details() for the complete configuration (about twice as
-        slow). There's also a get_workspace_type_by_name() below.
+        slow) which uses a V2 REST API. There's also a get_workspace_type_by_name() below.
 
         The result is deliberately not cached - each call asks OTCS. A cache would return
         outdated names (e.g. of renamed types, also for get_workspace_type_name(renew=True)),
         keep failed lookups (None), and keep the OTCS object referenced. For a cached lookup of
         the type name use get_workspace_type_name().
+
+        REST API: GET /api/v1/businessworkspacetypes/{type_id}
 
         Args:
             type_id (int):
@@ -16502,16 +16789,29 @@ class OTCS:
     def get_workspace_type_details(
         self,
         type_id: int,
+        expand_templates: bool = True,
     ) -> dict | None:
         """Get the complete configuration of a workspace type (V2 REST API).
 
         Delivers the complete configuration of the workspace type (live-verified
-        with OTCM 26.4; the structure is the same as the items of get_workspace_types()).
+        with OTCM 26.2 and 26.4; the structure is the same as the items of get_workspace_types()).
         Like get_workspace_type() the result is not cached.
+
+        The templates of the workspace type ('templates' in the properties) are only delivered
+        with the query parameter 'expand_templates' - like in get_workspace_types() they are
+        requested by default. Each template has only 'id', 'name' (in the metadata language of
+        the calling user) and 'subtype' - no 'name_multilingual'. Use get_node_names_multilingual()
+        with the template IDs for the template names in all metadata languages.
+        'wksp_info' is always delivered (no 'expand_wksp_info' needed).
+
+        REST API: GET /api/v2/businessworkspacetypes/{type_id}?expand_templates=true
 
         Args:
             type_id (int):
                 The workspace type ID.
+            expand_templates (bool, optional):
+                If True (default), the templates of the workspace type are included
+                ('templates' in the properties).
 
         Returns:
             dict | None:
@@ -16525,6 +16825,7 @@ class OTCS:
                         'aviator_enabled': True,
                         'config_node_id': 36659,
                         'relations': [],
+                        'templates': [{'id': 36670, 'name': 'Account Workspace', 'subtype': 848}],
                         'wksp_creation': {'location': 'StaticNodeId', 'location_value': '32692', ...},
                         'wksp_icon': 'otsapxecm/wksp_customer.png',
                         'wksp_name_generation': {'wksp_names': {'en': '[25064:Account No] ...', ...}, ...},
@@ -16548,6 +16849,8 @@ class OTCS:
         """
 
         request_url = self.config()["businessWorkspaceTypesUrlv2"] + "/" + str(type_id)
+        if expand_templates:
+            request_url += "?expand_templates=true"
 
         request_header = self.request_form_header()
 
@@ -17172,23 +17475,38 @@ class OTCS:
     def get_workspace(
         self,
         node_id: int,
-        fields: str | list = "properties",  # per default we just get the most important information
+        # A tuple, not a list: a list default is created once and shared by all calls, so a change to it
+        # would affect all later calls (ruff rule B006). A tuple cannot be changed and gives the same query.
+        fields: str | list | tuple = ("properties", "business_properties"),
         metadata: bool = False,
     ) -> dict | None:
         """Get a workspace based on the node ID.
 
         REST endpoint: /v2/businessworkspaces/{node_id}
 
-        Workspace type (verified with OTCM 26.4): the properties have the workspace type NAME
-        ("wksp_type_name"), but never the workspace type ID - not even if requested with
+        Workspace type (verified with OTCM 26.2 and 26.4): the properties have the workspace type
+        name ("wksp_type_name"), but never the workspace type ID - not even if requested with
         "properties{wnf_wksp_type_id}" (unlike get_workspace_by_type_and_name() and
-        get_workspace_relationships()). The ID is only in the business properties
-        ("business_properties" -> "workspace_type_id"). They are delivered for all workspaces (also
-        for workspaces without business objects) if "business_properties" is in `fields` (it can be
-        narrowed, e.g. "business_properties{workspace_type_id}") or if `fields` is empty. So the default
-        `fields="properties"` delivers no type ID. NOTE: the "workspace_type_name" of the business
-        properties is not always the name of the workspace type (e.g. "Project" for the workspace type
-        "SAP PPM Project") - use "wksp_type_name" of the properties for the name.
+        get_workspace_relationships()). The workspace type ID and the multilingual workspace type
+        name are only in the business properties. They are delivered for all workspaces (also for
+        workspaces without business objects) if "business_properties" is in `fields` (it can be
+        narrowed, e.g. "business_properties{workspace_type_id}") or if `fields` is empty:
+
+        * "wksp_type_name" (properties) - the name of the workspace type configuration. It is not
+          multilingual: the same for all users, whatever their metadata language.
+        * "workspace_type_id" (business properties) - the workspace type ID.
+        * "workspace_type_name" (business properties) - the workspace type name in the metadata
+          language of the calling user (see get_user_metadata_language()), e.g. "Customer" for a
+          user with metadata language 'en' while "wksp_type_name" is "Kunde". So it can differ
+          from "wksp_type_name" (e.g. "Project" for "SAP PPM Project").
+        * "workspace_type_name_multilingual" (business properties) - the workspace type names per
+          metadata language (the same as "wksp_type_names" of get_workspace_types()).
+
+        This is why the default of `fields` is ("properties", "business_properties") and not just
+        "properties": callers get the workspace type ID and the names in all languages with the same
+        request, so they do not need a second request - and do not fall back to "wksp_type_name",
+        which is no name in the language of the user. The business properties are small (one
+        business object at most, see `fields`).
 
         Args:
             node_id (int):
@@ -17202,15 +17520,15 @@ class OTCS:
                 - "business_properties" (all the information for the business object and the external system)
                   NOTE: this delivers only one business object per workspace. If there are multiple business objects connected to the workspace
                   only the first one will be returned. Use "workspace_references" to get all connected business objects.
-                  It is also the only place where this REST API delivers the workspace type ID ("workspace_type_id",
-                  see above).
+                  It is also the only place where this REST API delivers the workspace type ID ("workspace_type_id")
+                  and the multilingual workspace type name ("workspace_type_name_multilingual", see above).
                 - "categories" (the category data of the workspace item)
                 - "workspace_references" (a list with the references to business objects in external systems)
                 - "display_urls" (a list with the URLs to external business systems)
                 - "wksp_info" (currently just the icon information of the workspace)
-                This parameter can be a string to select one field group or a list of
-                strings to select multiple field groups.
-                Defaults to "properties".
+                This parameter can be a string to select one field group or a list (or tuple) of
+                strings to select multiple field groups. An empty value delivers all field groups.
+                Defaults to ("properties", "business_properties") - see above why.
             metadata (bool, optional):
                 Whether to return metadata (data type, field length, min/max values,...)
                 about the data.
@@ -17229,7 +17547,7 @@ class OTCS:
                         'self': {
                             'body': '',
                             'content_type': '',
-                            'href': '/api/v2/businessworkspaces/61129?fields=properties&metadata',
+                            'href': '/api/v2/businessworkspaces/61129?fields=properties&fields=business_properties&metadata',
                             'method': 'GET',
                             'name': ''
                         }
@@ -17260,6 +17578,13 @@ class OTCS:
                         'order': []
                     },
                     'data': {
+                        'business_properties': {
+                            'workspace_type_id': 2,
+                            'workspace_type_name': 'Customer',
+                            'workspace_type_name_multilingual': {'de': 'Kunde', 'en': 'Customer', 'fr': '', ...},
+                            'workspace_type_widget_icon_content': None,
+                            ...
+                        },
                         'properties': {
                             'advanced_versioning': None,
                             'container': True,
@@ -20943,6 +21268,27 @@ class OTCS:
     ) -> dict | None:
         """Get the node category update form.
 
+        REST API: GET /api/v1/forms/nodes/categories/{operation}?id={node_id}&category_id={category_id}
+
+        Multilingual names (live-verified with OTCM 26.2): the form has the category, set and
+        attribute names only in the metadata language of the calling user (see
+        get_user_metadata_language()) - 'title' in the schema and 'label' in the options. The same
+        applies to 'description' and the valid values ('enum'). Neither the HTTP header
+        'Accept-Language' nor a query parameter 'metadata_language' changes that language. There is
+        no other REST API (and no SOAP API, see get_category_definition()) that delivers the names
+        of category sets and attributes in all languages - the only source is the
+        'name_multilingual' of the set and attribute entries in the category metadata of a node that
+        uses the latest version of the category definition (see get_node_categories()).
+        What the form has in all languages are VALUES: the schema has 'multilingual' per attribute
+        (True if the value of the attribute can be translated), and for such attributes the data has
+        an additional key '<attribute key>_multilingual' with the value per metadata language,
+        e.g. {'de': '', 'en': '', ...}. The attribute keys are the same for all users.
+        The forms of get_node_create_form() and get_workspace_create_form() include the same
+        category forms (role 'categories') - names likewise only in the language of the calling
+        user, with the 'multilingual' flag per attribute (pyxecm_customizer's
+        prepare_item_create_form() and prepare_workspace_create_form() compare the payload names with
+        the form titles).
+
         Args:
             node_id (int):
                 The ID of the node to update.
@@ -22177,6 +22523,42 @@ class OTCS:
     def get_node_categories(self, node_id: int, metadata: bool = True) -> dict | None:
         """Get categories assigned to a node.
 
+        REST API: GET /api/v2/nodes/{node_id}/categories[?metadata]
+
+        Multilingual names in the metadata (live-verified with OTCM 26.2 with an 'en' and a 'de'
+        user; all tested nodes used the latest version of their category definition):
+
+        OTCS keeps the names of a category in two places:
+        1. the category NODE (in the category volume) - its node name. Renaming or translating the
+           category node does NOT create a new version of the category definition.
+        2. the category DEFINITION - the names of the category, its sets and attributes. Each save
+           of the definition creates a new version. A node uses the version it got when the category
+           was applied ('version_number' of the category entry) until it is upgraded ('upgradeable'
+           is True if a newer version exists).
+
+        Per category, set and attribute entry:
+        * 'name' - the current name in the metadata language of the calling user (falling back to
+          the system default metadata language and then to any language). For the category entry it
+          is the name of the category NODE, for sets and attributes the name in the definition. All
+          name-based getters compare with 'name'.
+        * 'name_multilingual' (and 'description_multilingual') - the names per language from the
+          definition version the node uses:
+          - Category entry: NOT reliable. It can differ from 'name', also on nodes with the latest
+            definition version (so an upgrade does not help): e.g. {'de': 'Vertrag', 'en': 'Vertrag'}
+            while the category node was translated to 'Contract' in English later and 'name' returns
+            'Contract'. The keys can be former language codes (e.g. 'de_AT' after the metadata
+            language was changed to 'de'). Use the category node instead:
+            get_node_names_multilingual([category_id]).
+          - Set and attribute entries (node with the latest definition version): reliable - each
+            language it has is exactly the 'name' (and the form title) a user with that metadata
+            language gets. Languages without an entry fall back like 'name'; older definitions often
+            have an empty 'name_multilingual' and the same name for all users. The texts are what was
+            entered in the definition (e.g. German text under 'en' if it was entered like that).
+          - A node with an older definition version ('upgradeable': True) has the names of that
+            version (derived, not live-verified).
+        * 'multilingual' is True if the VALUE of the attribute can be translated. The data then has
+          an additional key '<attribute key>_multilingual' with the value per metadata language.
+
         Args:
             node_id (int):
                 The ID of the node to get the categories for.
@@ -22353,6 +22735,12 @@ class OTCS:
         metadata: bool = True,
     ) -> dict | None:
         """Get a specific category assigned to a node.
+
+        REST API: GET /api/v2/nodes/{node_id}/categories/{category_id}[?metadata]
+
+        The multilingual names in the metadata are the same as in get_node_categories(): 'name' is
+        current; 'name_multilingual' comes from the definition version of the node - reliable for
+        sets and attributes (with the latest version), not for the category name itself.
 
         Args:
             node_id (int):
@@ -22554,11 +22942,41 @@ class OTCS:
         node_id: int,
         category_name: str,
         node_categories: dict | None = None,
-    ) -> tuple[int, dict]:
+        exact_match: bool = True,
+        multilingual: bool = False,
+        language: str | None = None,
+    ) -> tuple[str | int, dict]:
         """Get category definition (category id and attribute names, IDs and types).
 
         This is a convenience method that wraps the complex return value
         of get_node_categories() in an easier to parse structure.
+
+        Category, set and attribute names are those of the metadata language of the
+        calling user (see get_user_metadata_language()). Names without a translation
+        into that language fall back to the system default metadata language and, if
+        they have no name in that language either, to a name in another language (OTCS
+        does this in the 'name' field of the category metadata - live-verified with
+        OTCM 26.2; see the section "Multilingual metadata" in the module documentation).
+
+        How the category is found:
+        1. By default the given name is compared case-sensitive with the current names of the
+           categories of the node (in the metadata language of the calling user).
+        2. With exact_match=False also case-insensitive. There are no substring matches: the
+           name of one category can be part of the name of another one (e.g. 'Contract' and
+           'Contract Details').
+        3. With multilingual=True - only if steps 1 and 2 found no category - also with the
+           names of the category nodes in all metadata languages (or only in the given
+           language), read with one additional request (get_node_names_multilingual()). This
+           finds the category with a name from another source than the calling user, e.g. a
+           name read by a technical user with another metadata language or typed by the user
+           in another language. The 'name_multilingual' of the category entry in the category
+           metadata of the node is deliberately not used: it can differ from the current names
+           (e.g. still with a former language code like 'de_AT' or without a translation of the
+           category node made since - see get_node_categories()). The category nodes are read
+           with the permissions of the calling user: categories whose node the user cannot see
+           are not found this way.
+        The returned attribute names are always those of the calling user - independent of the
+        language of the given category name.
 
         Args:
             node_id (int):
@@ -22566,22 +22984,37 @@ class OTCS:
                 (e.g. a workspace template or a document template or a target folder).
                 This should NOT be the category definition object!
             category_name (str):
-                The name of the category to get the definition for.
+                The name of the category to get the definition for - in the metadata
+                language of the calling user, or in any language with multilingual=True
+                (see above).
             node_categories (dict | None, optional):
                 If the calling method has already used get_node_categories()
                 to get the category data structure of the node we can pass the response
                 of get_node_categories() with this parameter to optimize performance and
                 avoid recalculation. It is optional, and if it is not provided, category
                 data is determined with get_node_categories() inside this method.
+            exact_match (bool, optional):
+                If True (default), the category name is compared case-sensitive.
+                If False, an exact match is preferred, otherwise it is compared case-insensitive.
+            multilingual (bool, optional):
+                If True, the category name is also compared with the names of the category
+                nodes in all metadata languages (see above) - case-sensitive or
+                case-insensitive like the current names (see exact_match). Defaults to False.
+            language (str | None, optional):
+                Only used with multilingual=True: compare with the names in this metadata
+                language only (e.g. 'en' if the name was read by a user with that metadata
+                language). None (default) = all metadata languages.
 
         Returns:
-            int:
-                The category ID
+            str | int:
+                The category ID as a string (the key of the category in the category metadata,
+                e.g. '16892'), or -1 (int) if the node has no category with the given name.
             dict:
-                The dict keys are the attribute names.
+                The dict keys are the attribute names (in the metadata language of the calling user).
                 The dict values are sub-dictionaries with the id and type of the attribute.
                 For set attributes the key is constructed as <set name>:<attribute name>.
                 Set attributes also include an additional value "set_id".
+                Empty if the node has no category with the given name.
 
         Example:
             ```json
@@ -22644,14 +23077,48 @@ class OTCS:
         if not node_categories or not node_categories.get("results", None):
             return -1, {}
 
+        # The current name of each category of the node (in the metadata language of the
+        # calling user) by category ID. The category ID is the metadata key without an underscore:
+        current_names = {
+            key: metadata[key]["name"]
+            for metadata in (category["metadata"]["categories"] for category in node_categories["results"])
+            for key in metadata
+            if "_" not in key
+        }
+
+        # Exact comparison first, then (exact_match=False) case-insensitive:
+        comparisons = [lambda name: name == category_name]
+        if not exact_match:
+            comparisons.append(lambda name: name.casefold() == category_name.casefold())
+
+        # Find the category by its current name - and only if this fails (multilingual=True)
+        # by the names of the category nodes in all (or the given) metadata languages:
+        category_id = next(
+            (key for compare in comparisons for key, name in current_names.items() if compare(name)),
+            None,
+        )
+        if category_id is None and multilingual:
+            names_multilingual = self.get_node_names_multilingual(node_ids=[int(key) for key in current_names]) or {}
+            category_id = next(
+                (
+                    key
+                    for compare in comparisons
+                    for key in current_names
+                    for name_language, name in names_multilingual.get(int(key), {}).items()
+                    if (language is None or name_language == language) and compare(name)
+                ),
+                None,
+            )
+        if category_id is None:
+            return -1, {}
+
         for category in node_categories["results"]:
             # get all metadata IDs
             keys = category["metadata"]["categories"].keys()
             # There's one without an underscore - that's the ID of the category itself:
             cat_id = next((key for key in keys if "_" not in key), -1)
-            cat_name = category["metadata"]["categories"][cat_id]["name"]
             # Check we have the category we are looking for:
-            if cat_name != category_name:
+            if cat_id != category_id:
                 # Wrong category - not matching - skip this category and go to the next.
                 continue
             # Initial state: we are not inside a set:
@@ -22895,6 +23362,10 @@ class OTCS:
     def get_category_definition(self, category_id: int) -> dict[str, object]:
         """Get category definition using legacy SOAP OTCM API.
 
+        Multilingual names (live-verified with OTCM 26.2): the attributes have only 'DisplayName' in
+        the metadata language of the calling user - no names in other languages (see
+        get_node_category_form() for the REST side).
+
         Args:
             category_id (int):
                 Category node ID.
@@ -22944,7 +23415,8 @@ class OTCS:
             node_id (int):
                 The ID of the node to get the categories for.
             category_name (str):
-                The name of the category to get the ID for.
+                The name of the category to get the ID for - in the metadata language of the
+                calling user, compared case-sensitive (see get_node_category_definition()).
 
         Returns:
             int | None:
@@ -22953,12 +23425,11 @@ class OTCS:
         """
 
         response = self.get_node_categories(node_id=node_id)
-        results = response["results"]
-        for result in results:
+        for result in (response or {}).get("results") or []:
             categories = result["metadata"]["categories"]
             first_key = next(iter(categories))
             if categories[first_key]["name"] == category_name:
-                return first_key
+                return int(first_key)
         return None
 
     # end method definition
@@ -22988,13 +23459,16 @@ class OTCS:
                 The node ID of the category definition (in category volume). If not provided,
                 the category ID is determined by its name.
             category_name (str | None, optional):
-                The name of the category to get the ID for.
+                The name of the category to get the ID for - in the metadata language of the
+                calling user (see get_node_category_definition()).
                 If category_id is not provided, the category ID is determined by its name.
 
         Returns:
             dict | None:
-                The category data as a streamlined dictionary (see above) or None
-                if neither a category ID nor a category name is provided.
+                The category data as a streamlined dictionary (see above) - the keys are the
+                attribute and set names in the metadata language of the calling user. None
+                if neither a category ID nor a category name is provided, if the node has no
+                category with the given name or if the category cannot be read.
 
         """
 
@@ -23004,8 +23478,20 @@ class OTCS:
 
         if not category_id:
             category_id = self.get_category_id_by_name(node_id=node_id, category_name=category_name)
+            if category_id is None:
+                self.logger.error(
+                    "Node with ID -> %d has no category -> '%s' (category names are compared in the metadata "
+                    "language of the calling user - or, if the category has no name in that language, in the system "
+                    "default metadata language or another language)!",
+                    node_id,
+                    category_name,
+                    report=True,
+                )
+                return None
 
         response = self.get_node_category(node_id=node_id, category_id=category_id)
+        if not response or not response.get("results"):
+            return None
 
         data = response["results"]["data"]["categories"]
         metadata = response["results"]["metadata"]["categories"]
@@ -23069,6 +23555,7 @@ class OTCS:
         add_version: bool = False,
         clear_existing_categories: bool = False,
         attribute_values: dict | None = None,
+        show_error: bool = True,
     ) -> bool:
         """Assign a category to a Content Server node.
 
@@ -23077,6 +23564,7 @@ class OTCS:
         If the category is already assigned to the node this method will
         throw an error.
         Optionally set category attributes values.
+        To remove a category from a node, use delete_node_category().
 
         Args:
             node_id (int):
@@ -23100,6 +23588,10 @@ class OTCS:
             attribute_values (dict, optional):
                 Dictionary containing "attribute_id":"value" pairs, to be populated during
                 the category assignment. For mandatory attributes this is required to assign the category.
+            show_error (bool, optional):
+                Whether or not an error should be logged if assigning the category (or applying it to the
+                sub-items) fails. If False, only a debug message is logged - e.g. for callers that handle the
+                failure themselves. Defaults to True.
 
         Returns:
             bool:
@@ -23145,6 +23637,7 @@ class OTCS:
                     category_id,
                     node_id,
                 ),
+                show_error=show_error,
                 parse_request_response=False,
             )
 
@@ -23192,6 +23685,7 @@ class OTCS:
                     category_id,
                     node_id,
                 ),
+                show_error=show_error,
                 parse_request_response=False,
             )
 
@@ -23199,6 +23693,59 @@ class OTCS:
                 return False
 
         return True
+
+    # end method definition
+
+    @tracer.start_as_current_span(attributes=OTEL_TRACING_ATTRIBUTES, name="delete_node_category")
+    def delete_node_category(self, node_id: int, category_id: int) -> dict | None:
+        """Remove a category (and its attribute values) from a node.
+
+        REST API: DELETE /api/v2/nodes/{node_id}/categories/{category_id}
+
+        This is the counterpart of assign_category(). It removes the category only from the given node -
+        not from its sub-items, and it does not change the category inheritance of a container (see
+        set_category_inheritance()).
+
+        Args:
+            node_id (int):
+                The ID of the node to remove the category from.
+            category_id (int):
+                The ID of the category definition object.
+
+        Returns:
+            dict | None:
+                The response of the REST call, or None in case of a failure (e.g. if the category is not
+                assigned to the node).
+
+        Example:
+            ```python
+            if otcs_object.assign_category(node_id=4711, category_id=6004):
+                ...
+                otcs_object.delete_node_category(node_id=4711, category_id=6004)
+            ```
+
+        """
+
+        request_url = self.config()["nodesUrlv2"] + "/" + str(node_id) + "/categories/" + str(category_id)
+        request_header = self.request_form_header()
+
+        self.logger.debug(
+            "Delete category with ID -> %d from node with ID -> %d; calling -> %s",
+            category_id,
+            node_id,
+            request_url,
+        )
+
+        return self.do_request(
+            url=request_url,
+            method="DELETE",
+            headers=request_header,
+            timeout=REQUEST_TIMEOUT,
+            failure_message="Failed to delete category with ID -> {} from node with ID -> {}".format(
+                category_id,
+                node_id,
+            ),
+        )
 
     # end method definition
 
@@ -23214,6 +23761,9 @@ class OTCS:
         node_categories: dict | None = None,
     ) -> str | list | None:
         """Lookup the value of an attribute if names of category, set, and attribute are known.
+
+        The names are those of the metadata language of the calling user, compared
+        case-sensitive (see get_node_category_definition()).
 
         Args:
             node_id (int):
@@ -23240,6 +23790,8 @@ class OTCS:
         Returns:
             str | list | None:
                 The value of the attribute. If it is a multi-value attribute a list will be returned.
+                None if the node has no category with the given name or the category has no
+                attribute with the given (set and) attribute name.
 
         """
 
@@ -23251,8 +23803,11 @@ class OTCS:
 
         if not cat_definitions:
             self.logger.warning(
-                "No categories are assigned to node with ID -> %d",
+                "Node with ID -> %d has no category -> '%s' (category names are compared in the metadata "
+                "language of the calling user - or, if the category has no name in that language, in the system "
+                "default metadata language or another language)!",
                 node_id,
+                category_name,
                 report=True,
             )
             return None
@@ -23260,7 +23815,16 @@ class OTCS:
         lookup = set_name + ":" + attribute_name if set_name else attribute_name
 
         if lookup not in cat_definitions:
-            self.logger.error("Cannot find attribute -> '%s' in category -> '%s'", attribute_name, category_name)
+            self.logger.error(
+                "Cannot find attribute -> '%s' in category -> '%s' (attribute names are compared in the metadata "
+                "language of the calling user - or, if the attribute has no name in that language, in the system "
+                "default metadata language or another language)! Available attributes -> %s",
+                lookup,
+                category_name,
+                list(cat_definitions),
+                report=True,
+            )
+            return None
 
         # Get the definition of the attribute:
         att_def = cat_definitions[lookup]
@@ -23614,6 +24178,13 @@ class OTCS:
           with value being a list of strings or integers.
 
         See also get_node_category_as_dictionary() for an alternative implementation.
+
+        Multilingual metadata: the dict keys are the 'name' values of the metadata - category, set
+        and attribute names in the metadata language of the calling user (see the section
+        "Multilingual metadata" in the module documentation). For attributes whose value can be
+        translated ('multilingual': True in the metadata) the data has an additional key
+        '<attribute key>_multilingual' with the value per metadata language - these keys are skipped
+        on purpose, so the result has only the value in the language of the calling user.
 
         Args:
             node (dict):

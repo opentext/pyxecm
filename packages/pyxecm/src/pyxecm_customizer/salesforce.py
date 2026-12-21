@@ -1327,7 +1327,7 @@ class Salesforce:
 
         Returns:
             list[SalesforceFieldResponseModel] | None:
-                One entry per field the user can see: name, label, type, plus custom (only for custom fields),
+                One entry per field the user can see: name, label, type, groupable, filterable, plus custom (only for custom fields),
                 relationship_name and reference_to (lookups), picklist_values (active values of a picklist).
                 None in case of an error or an invalid object name.
 
@@ -1436,6 +1436,7 @@ class Salesforce:
             *filters.any_contains,
             *filters.all_of,
             *filters.all_contains,
+            *(name for name, _, _ in filters.product_subqueries),
         ]
         if not fields or not all(re.fullmatch(SOQL_NAME_PATTERN, name or "") for name in names):
             self.logger.error("Invalid Salesforce object or field name in -> %s!", names)
@@ -1452,6 +1453,12 @@ class Salesforce:
             ("like", name, text) for name, text in filters.all_contains.items()
         ]
         fixed = ["({})".format(condition) for condition in filters.where]
+        fixed += [
+            "Id {} (SELECT OpportunityId FROM OpportunityLineItem WHERE {} IN ({}))".format(
+                "NOT IN" if exclude else "IN", name, ", ".join(_soql_string(value) for value in values)
+            )
+            for name, values, exclude in filters.product_subqueries
+        ]
 
         # A split query also reads "Id" (to merge the chunks) and the ORDER BY fields (to sort the merged records);
         # they are removed again from the records if the caller didn't ask for them:
@@ -1495,6 +1502,9 @@ class Salesforce:
 
         base = soql_of(without_values(any_conditions), without_values(all_conditions), select, ordered=False)
         base_length = url_length(base)
+        if is_split and base_length >= SOQL_MAX_URL_LENGTH:
+            self.logger.error("Salesforce query on %s is too long even without splittable filters!", object_type)
+            return SalesforceRecordIterator(_failed_read())
         value_lists = int(any(c[0] == "in" for c in any_conditions)) + sum(c[0] == "in" for c in all_conditions)
         budget = (SOQL_MAX_URL_LENGTH - base_length) // max(value_lists, 1)
 

@@ -4,7 +4,7 @@ This code typically runs in a container as part of the cloud automation.
 """
 
 __author__ = "Dr. Marc Diefenbruch"
-__copyright__ = "Copyright (C) 2024-2025, OpenText"
+__copyright__ = "Copyright (C) 2024-2026, OpenText"
 __credits__ = ["Kai-Philip Gatzweiler"]
 __maintainer__ = "Dr. Marc Diefenbruch"
 __email__ = "mdiefenb@opentext.com"
@@ -327,7 +327,7 @@ class PayloadList:
             self.logger.error("Index -> %s is out of range!", index)
             return False
 
-        self.payload_items.drop(index, inplace=True)
+        self.payload_items = self.payload_items.drop(index)
 
         return True
 

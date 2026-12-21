@@ -11,7 +11,7 @@ The documentation for the used REST APIs can be found here:
 """
 
 __author__ = "Dr. Marc Diefenbruch"
-__copyright__ = "Copyright (C) 2024-2025, OpenText"
+__copyright__ = "Copyright (C) 2024-2026, OpenText"
 __credits__ = ["Kai-Philip Gatzweiler"]
 __maintainer__ = "Dr. Marc Diefenbruch"
 __email__ = "mdiefenb@opentext.com"
@@ -6227,11 +6227,16 @@ class OTDS:
     # end method definition
 
     @tracer.start_as_current_span(attributes=OTEL_TRACING_ATTRIBUTES, name="get_password_policy")
-    def get_password_policy(self) -> dict | None:
-        """Get the global password policy.
+    def get_password_policy(self, partition_name: str | None = None) -> dict[str, object] | None:
+        """Get the global or partition-specific password policy.
+
+        Args:
+            partition_name (str | None, optional):
+                Name of the partition whose policy should be returned. Defaults to None,
+                which returns the global policy.
 
         Returns:
-            dict | None:
+            dict[str, object] | None:
                 Request response or None if the REST call fails.
 
         Example:
@@ -6256,9 +6261,26 @@ class OTDS:
 
         """
 
-        request_url = "{}/passwordpolicy".format(self.config()["systemConfigUrl"])
+        if partition_name is not None and not partition_name.strip():
+            self.logger.error(
+                "Cannot get an OTDS password policy for an empty partition name.",
+                report=True,
+            )
+            return None
 
-        self.logger.debug("Getting password policy; calling -> %s", request_url)
+        if partition_name:
+            request_url = "{}/{}/passwordpolicy".format(
+                self.config()["partitionUrl"],
+                urllib.parse.quote(partition_name, safe=""),
+            )
+        else:
+            request_url = "{}/passwordpolicy".format(self.config()["systemConfigUrl"])
+
+        self.logger.debug(
+            "Getting %s password policy; calling -> %s",
+            "partition -> '{}'".format(partition_name) if partition_name else "global",
+            request_url,
+        )
 
         return self.do_request(
             url=request_url,
@@ -6270,13 +6292,20 @@ class OTDS:
     # end method definition
 
     @tracer.start_as_current_span(attributes=OTEL_TRACING_ATTRIBUTES, name="update_password_policy")
-    def update_password_policy(self, update_values: dict) -> bool:
-        """Update the global password policy.
+    def update_password_policy(
+        self,
+        update_values: dict[str, object],
+        partition_name: str | None = None,
+    ) -> bool:
+        """Update the global or partition-specific password policy.
 
         Args:
-            update_values (dict):
+            update_values (dict[str, object]):
                 New values for selected settings.
                 A value of 0 means the setting is deactivated.
+            partition_name (str | None, optional):
+                Name of the partition whose policy should be updated. Defaults to None,
+                which updates the global policy.
 
         Example:
             {
@@ -6305,10 +6334,24 @@ class OTDS:
 
         """
 
-        request_url = "{}/passwordpolicy".format(self.config()["systemConfigUrl"])
+        if partition_name is not None and not partition_name.strip():
+            self.logger.error(
+                "Cannot update an OTDS password policy for an empty partition name.",
+                report=True,
+            )
+            return False
+
+        if partition_name:
+            request_url = "{}/{}/passwordpolicy".format(
+                self.config()["partitionUrl"],
+                urllib.parse.quote(partition_name, safe=""),
+            )
+        else:
+            request_url = "{}/passwordpolicy".format(self.config()["systemConfigUrl"])
 
         self.logger.debug(
-            "Update password policy with these new values -> %s; calling -> %s",
+            "Update %s password policy with these new values -> %s; calling -> %s",
+            "partition -> '{}'".format(partition_name) if partition_name else "global",
             str(update_values),
             request_url,
         )
@@ -6318,7 +6361,8 @@ class OTDS:
             method="PUT",
             json_data=update_values,
             timeout=None,
-            failure_message="Failed to update password policy with values -> {}".format(
+            failure_message="Failed to update {} password policy with values -> {}".format(
+                "partition -> '{}'".format(partition_name) if partition_name else "global",
                 update_values,
             ),
             parse_request_response=False,

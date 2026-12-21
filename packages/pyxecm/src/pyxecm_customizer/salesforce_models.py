@@ -68,6 +68,7 @@ FIELD_MAP_KEYS = {
     "sap_customer_number": "SAP customer number of an Account",
     "master_parent": "master parent of an Account, a relationship path like 'Master_Parent_Account__r.Name'",
     "incremental_ncv": "incremental NCV of an Opportunity",
+    "previous_record_type": "previous record type of an Opportunity",
     "partner": "primary partner of an Opportunity, a relationship path like 'Partner_Account__r.Name'",
     "ncv": "NCV of an OpportunityLineItem",
     "acv": "ACV of an OpportunityLineItem",
@@ -225,6 +226,13 @@ class SOQLCondition:
 
 
 @dataclass(frozen=True)
+class SOQLProductSubquery(SOQLCondition):
+    """Match opportunities with or without a product on any of their lines."""
+
+    exclude: bool = False
+
+
+@dataclass(frozen=True)
 class SOQLFixedCondition:
     """Marks a query model field as a fixed SOQL condition that applies if the field is set (see SalesforceQueryModel).
 
@@ -284,6 +292,8 @@ class SOQLFilters:
             Field -> text; the record must contain it (SOQL "LIKE").
         where (list[str]):
             Fixed SOQL conditions (from SOQLFixedCondition), combined with AND.
+        product_subqueries (list[tuple[str, list[str], bool]]):
+            Product field, values and exclusion flag for opportunity-level product conditions.
 
     """
 
@@ -292,6 +302,7 @@ class SOQLFilters:
     all_of: dict[str, list[str]] = field(default_factory=dict)
     all_contains: dict[str, str] = field(default_factory=dict)
     where: list[str] = field(default_factory=list)
+    product_subqueries: list[tuple[str, list[str], bool]] = field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------
@@ -534,6 +545,9 @@ class SalesforceQueryModel(BaseModel):
                     condition = marker.to_soql(value)
                     if condition:
                         filters.where.append(condition)
+                elif isinstance(marker, SOQLProductSubquery):
+                    soql_field = marker.resolve(field_map=field_map, parameter=name)
+                    filters.product_subqueries.append((soql_field, list(value), marker.exclude))
                 elif isinstance(marker, SOQLCondition):
                     soql_field = marker.resolve(field_map=field_map, parameter=name)
                     if marker.operator == "like":
@@ -543,6 +557,9 @@ class SalesforceQueryModel(BaseModel):
                         target = filters.any_of if marker.group == "any" else filters.all_of
                         target[soql_field] = [str(item) for item in value] if isinstance(value, list) else [str(value)]
 
+        if len(filters.product_subqueries) > 2:
+            message = "Salesforce allows at most two product inclusion or exclusion subqueries"
+            raise ValueError(message)
         return filters
 
     # end method definition
@@ -1237,6 +1254,25 @@ class SalesforceOpportunityResponseModel(SalesforceResponseModel):
     )
 
 
+def _validate_opportunity_scope(
+    open_only: bool,
+    closed_only: bool,
+    won_only: bool,
+    lost_only: bool,
+    close_date_from: date | None,
+    close_date_to: date | None,
+) -> None:
+    if open_only and (closed_only or lost_only):
+        message = "open_only cannot be combined with closed_only or lost_only"
+        raise ValueError(message)
+    if won_only and lost_only:
+        message = "won_only cannot be combined with lost_only"
+        raise ValueError(message)
+    if close_date_from and close_date_to and close_date_from > close_date_to:
+        message = "close_date_from must not be after close_date_to"
+        raise ValueError(message)
+
+
 # Search criteria of Salesforce.get_opportunities() and iter_opportunities(). The account identifiers are
 # alternatives (group "any"), the opportunity IDs must match (group "all").
 class SalesforceOpportunityQueryModel(SalesforceQueryModel):
@@ -1290,6 +1326,36 @@ class SalesforceOpportunityQueryModel(SalesforceQueryModel):
     won_only: Annotated[bool, SOQLFixedCondition("IsWon = true")] = Field(
         default=False, description="Only won opportunities."
     )
+    closed_only: Annotated[bool, SOQLFixedCondition("IsClosed = true")] = Field(
+        default=False, description="Only closed opportunities, won or lost."
+    )
+    lost_only: Annotated[bool, SOQLFixedCondition("IsClosed = true AND IsWon = false")] = Field(
+        default=False, description="Only closed opportunities that were not won."
+    )
+    close_date_from: Annotated[date | None, SOQLFixedCondition("CloseDate >= {value}")] = Field(
+        default=None, description="Earliest close date, inclusive."
+    )
+    close_date_to: Annotated[date | None, SOQLFixedCondition("CloseDate <= {value}")] = Field(
+        default=None, description="Latest close date, inclusive."
+    )
+    record_type_names: Annotated[list[str] | None, SOQLCondition("RecordType.Name", criterion=False)] = Field(
+        default=None, description="Current opportunity record type names."
+    )
+    previous_record_types: Annotated[list[str] | None, SOQLCondition("{previous_record_type}", criterion=False)] = (
+        Field(default=None, description="Previous record types. Needs the field map key 'previous_record_type'.")
+    )
+    with_product_suites: Annotated[list[str] | None, SOQLProductSubquery("Product2.{product_suite}")] = Field(
+        default=None, description="At least one line has a product in one of these suites."
+    )
+    with_master_products: Annotated[list[str] | None, SOQLProductSubquery("Product2.{master_product}")] = Field(
+        default=None, description="At least one line has one of these master products."
+    )
+    without_product_suites: Annotated[
+        list[str] | None, SOQLProductSubquery("Product2.{product_suite}", criterion=False, exclude=True)
+    ] = Field(default=None, description="No line has a product in any of these suites.")
+    without_master_products: Annotated[
+        list[str] | None, SOQLProductSubquery("Product2.{master_product}", criterion=False, exclude=True)
+    ] = Field(default=None, description="No line has any of these master products.")
     countries: Annotated[list[str] | None, SOQLCondition("Account.BillingCountry")] = Field(
         default=None,
         description=(
@@ -1331,6 +1397,9 @@ class SalesforceOpportunityQueryModel(SalesforceQueryModel):
         if self.open_only:
             self.closed_within_months = None
 
+        _validate_opportunity_scope(
+            self.open_only, self.closed_only, self.won_only, self.lost_only, self.close_date_from, self.close_date_to
+        )
         return self
 
     # end method definition
@@ -1453,6 +1522,32 @@ class SalesforceOpportunityLineQueryModel(SalesforceQueryModel):
     charged_only: Annotated[bool, SOQLFixedCondition("TotalPrice > 0")] = Field(
         default=False, description="Only lines with a price above zero (no free trials or POCs)."
     )
+    open_only: Annotated[bool, SOQLFixedCondition("Opportunity.IsClosed = false")] = Field(
+        default=False, description="Only lines on open opportunities."
+    )
+    closed_only: Annotated[bool, SOQLFixedCondition("Opportunity.IsClosed = true")] = Field(
+        default=False, description="Only lines on closed opportunities, won or lost."
+    )
+    won_only: Annotated[bool, SOQLFixedCondition("Opportunity.IsWon = true")] = Field(
+        default=False, description="Only lines on won opportunities."
+    )
+    lost_only: Annotated[bool, SOQLFixedCondition("Opportunity.IsClosed = true AND Opportunity.IsWon = false")] = Field(
+        default=False, description="Only lines on closed opportunities that were not won."
+    )
+    close_date_from: Annotated[date | None, SOQLFixedCondition("Opportunity.CloseDate >= {value}")] = Field(
+        default=None, description="Earliest opportunity close date, inclusive."
+    )
+    close_date_to: Annotated[date | None, SOQLFixedCondition("Opportunity.CloseDate <= {value}")] = Field(
+        default=None, description="Latest opportunity close date, inclusive."
+    )
+    record_type_names: Annotated[list[str] | None, SOQLCondition("Opportunity.RecordType.Name", criterion=False)] = (
+        Field(default=None, description="Current opportunity record type names.")
+    )
+    previous_record_types: Annotated[
+        list[str] | None, SOQLCondition("Opportunity.{previous_record_type}", criterion=False)
+    ] = Field(
+        default=None, description="Previous opportunity record types. Needs the field map key 'previous_record_type'."
+    )
     countries: Annotated[list[str] | None, SOQLCondition("Opportunity.Account.BillingCountry")] = Field(
         default=None,
         description=(
@@ -1490,6 +1585,14 @@ class SalesforceOpportunityLineQueryModel(SalesforceQueryModel):
         default=None, description="Sort criterion - None = Salesforce's order."
     )
     sort_direction: Literal["asc", "desc"] = Field(default="desc", description="Sort direction, desc = newest first.")
+
+    @model_validator(mode="after")
+    def validate_opportunity_scope(self) -> Self:
+        """Reject contradictory status and date filters."""
+        _validate_opportunity_scope(
+            self.open_only, self.closed_only, self.won_only, self.lost_only, self.close_date_from, self.close_date_to
+        )
+        return self
 
 
 # ---------------------------------------------------------------------------
@@ -2163,6 +2266,8 @@ class SalesforceFieldResponseModel(SalesforceResponseModel):
     label: str | None = Field(default=None, description="Label of the field, e.g. 'Stage'.")
     type: str | None = Field(default=None, description="Data type, e.g. 'picklist', 'reference' or 'currency'.")
     custom: bool | None = Field(default=None, description="True for a custom field ('...__c'), else None.")
+    groupable: bool | None = Field(default=None, description="Whether SOQL can group by this field.")
+    filterable: bool | None = Field(default=None, description="Whether SOQL can filter on this field.")
     relationship_name: str | None = Field(
         default=None,
         alias="relationshipName",

@@ -33,7 +33,7 @@ This code typically runs in a container as part of the cloud automation.
 """
 
 __author__ = "Dr. Marc Diefenbruch"
-__copyright__ = "Copyright (C) 2024-2025, OpenText"
+__copyright__ = "Copyright (C) 2024-2026, OpenText"
 __credits__ = ["Kai-Philip Gatzweiler"]
 __maintainer__ = "Dr. Marc Diefenbruch"
 __email__ = "mdiefenb@opentext.com"
@@ -108,6 +108,31 @@ BULK_THREAD_NUMBER = int(os.environ.get("BULK_THREAD_NUMBER", "1"))
 BULK_DOCUMENT_PATH = os.path.join(tempfile.gettempdir(), "bulkDocuments")
 ENABLE_MULTI_THREADING = THREAD_NUMBER > 1
 OTEL_TRACING_ATTRIBUTES = {"class": "payload"}
+
+# Payload field name (snake_case) -> OTDS REST API field name (camelCase):
+_OTDS_PASSWORD_POLICY_FIELDS = {
+    "password_history_maximum_count": "passwordHistoryMaximumCount",
+    "days_before_new_password_may_be_changed": "daysBeforeNewPasswordMayBeChanged",
+    "password_maximum_duration": "passwordMaximumDuration",
+    "days_before_old_password_may_be_reused": "daysBeforeOldPasswordMayBeReused",
+    "lockout_failure_count": "lockoutFailureCount",
+    "lockout_duration": "lockoutDuration",
+    "minimum_number_of_characters": "minimumNumberOfCharacters",
+    "complex_password_validation_enabled": "complexPasswordValidationEnabled",
+    "minimum_number_of_digits": "minimumNumberOfDigits",
+    "minimum_number_of_symbols": "minimumNumberOfSymbols",
+    "minimum_number_of_uppercase": "minimumNumberOfUppercase",
+    "minimum_number_of_lowercase": "minimumNumberOfLowercase",
+    "minimum_changes_to_previous_password": "minimumChangesToPreviousPassword",
+    "max_number_of_consecutive_an_chars_in_password": "maxNumberOfConsecutiveANCharsInPassword",
+    "block_common_password": "blockCommonPassword",
+}
+_OTDS_PASSWORD_POLICY_BOOLEAN_FIELDS = frozenset(
+    {
+        "complex_password_validation_enabled",
+        "block_common_password",
+    },
+)
 
 data_load_lock = threading.Lock()
 
@@ -584,6 +609,7 @@ class Payload:
         self._oauth_clients: list = []
         self._ontologies: list = []
         self._partitions: list = []
+        self._password_policies: list = []
         self._permissions: list = []
         self._permissions_post: list = []
         self._records_management_settings: list = []
@@ -714,6 +740,7 @@ class Payload:
         self._webhooks_post = self.get_payload_section("webHooksPost")
         self._resources = self.get_payload_section("resources")
         self._partitions = self.get_payload_section("partitions")
+        self._password_policies = self.get_payload_section("passwordPolicies")
         self._licenses = self.get_payload_section("licenses")
         self._synchronized_partitions = self.get_payload_section(
             "synchronizedPartitions",
@@ -1517,12 +1544,17 @@ class Payload:
 
                 if "projects" in workspace:
                     for project in workspace["projects"]:
-                        if project.get("name") and project.get("documentId"):
+                        if "document_id" not in project and "documentId" in project:
+                            self.logger.warning(
+                                "Project field -> 'documentId' is deprecated; use 'document_id'.",
+                            )
+                            project["document_id"] = project["documentId"]
+                        if project.get("name") and project.get("document_id"):
                             if not self._otawp.publish_project(
                                 workspace_name=workspace_name,
                                 workspace_id=workspace_id,
                                 project_name=project.get("name"),
-                                project_id=project.get("documentId"),
+                                project_id=project.get("document_id"),
                             ):
                                 success = False
                                 project_success = False
@@ -1538,7 +1570,7 @@ class Payload:
                                 mcp_solution_names.append(mcp_solution_name)
                         else:
                             self.logger.error(
-                                "Skipping project -> '%s' due to missing required project fields 'name' or 'documentId'!",
+                                "Skipping project -> '%s' due to missing required project fields 'name' or 'document_id'!",
                                 project.get("name"),
                             )
                             success = False
@@ -1547,7 +1579,7 @@ class Payload:
                                 organization,
                                 "projects",
                                 success=False,
-                                error="A CWS project is missing its name or documentId.",
+                                error="A CWS project is missing its name or document_id.",
                             )
                             continue
                     # end for project in workspace["projects"]:
@@ -1690,7 +1722,7 @@ class Payload:
             project (dict):
                 Project with a data_import block containing file_path or file_url,
                 request_json_path or request_json_url, and project_meta
-                (entities and homepageLayoutID plus optional overrides).
+                (entities and homepage_layout_id plus optional overrides).
             workspace (dict):
                 Parent workspace configuration.
             organization (str):
@@ -1702,9 +1734,12 @@ class Payload:
 
         """
 
+        if "document_id" not in project and "documentId" in project:
+            self.logger.warning("Project field -> 'documentId' is deprecated; use 'document_id'.")
+            project["document_id"] = project["documentId"]
         data_import = project["data_import"]
         section_name = "appworksDataImport_{}_{}_{}".format(
-            organization, workspace["workspace_id"], project["documentId"]
+            organization, workspace["workspace_id"], project["document_id"]
         )
         if self.check_status_file(payload_section_name=section_name):
             return True
@@ -1721,8 +1756,12 @@ class Payload:
         if not isinstance(project_meta, dict):
             self.logger.error("Project data import requires project_meta.")
             return False
-        if not project_meta.get("entities") or not project_meta.get("homepageLayoutID"):
-            self.logger.error("Project data import metadata requires entities and homepageLayoutID.")
+        project_meta = dict(project_meta)
+        if "homepageLayoutID" in project_meta:
+            self.logger.warning("Project meta field -> 'homepageLayoutID' is deprecated; use 'homepage_layout_id'.")
+            project_meta.setdefault("homepage_layout_id", project_meta.pop("homepageLayoutID"))
+        if not project_meta.get("entities") or not project_meta.get("homepage_layout_id"):
+            self.logger.error("Project data import metadata requires entities and homepage_layout_id.")
             return False
         try:
             with tempfile.TemporaryDirectory(prefix="appworks-import-") as download_dir:
@@ -1755,12 +1794,14 @@ class Payload:
                     self.logger.error("Import request workspaceName does not match the configured workspace.")
                     return False
                 metadata = {
-                    "projectID": project["documentId"],
+                    "projectID": project["document_id"],
                     "projectName": project["name"],
                     "workspaceID": workspace["name"],
                     "workspaceName": workspace["name"],
                     **project_meta,
                 }
+                # The AppWorks API expects the camelCase name:
+                metadata["homepageLayoutID"] = metadata.pop("homepage_layout_id")
                 response = self._otawp.import_project_data(
                     file_path=file_path, request_json=request_json, project_meta=metadata, otds_object=self._otds
                 )
@@ -3172,6 +3213,9 @@ class Payload:
                     case "partitions":
                         self._log_header_callback(text="Process OTDS Partitions")
                         self.process_partitions()
+                    case "passwordPolicies":
+                        self._log_header_callback(text="Process OTDS Password Policies")
+                        self.process_password_policies()
                     case "licenses":
                         self._log_header_callback(text="Process OTDS Licenses")
                         self.process_licenses()
@@ -4152,6 +4196,139 @@ class Payload:
             success=success,
             payload_section_name=section_name,
             payload_section=self._synchronized_partitions,
+        )
+
+        return success
+
+    # end method definition
+
+    @tracer.start_as_current_span(attributes=OTEL_TRACING_ATTRIBUTES, name="process_password_policies")
+    def process_password_policies(self, section_name: str = "passwordPolicies") -> bool:
+        """Apply global or partition-specific OTDS password policies.
+
+        Args:
+            section_name (str, optional):
+                Payload section name used for status-file processing. Defaults to
+                "passwordPolicies".
+
+        Returns:
+            bool:
+                True if every enabled policy was applied, otherwise False.
+
+        """
+
+        if not self._password_policies:
+            self.logger.info(
+                "Payload section -> '%s' is empty. Skipping...",
+                section_name,
+            )
+            return True
+
+        if self.check_status_file(payload_section_name=section_name):
+            return True
+
+        if not self._otds:
+            self.logger.error("Cannot apply OTDS password policies because OTDS is not initialized.")
+            self.write_status_file(
+                success=False,
+                payload_section_name=section_name,
+                payload_section=self._password_policies,
+            )
+            return False
+
+        success = True
+        for policy in self._password_policies:
+            if not isinstance(policy, dict):
+                self.logger.error("OTDS password policy entry must be a mapping. Skipping...")
+                success = False
+                continue
+
+            if not policy.get("enabled", True):
+                self.logger.info("OTDS password policy entry is disabled. Skipping...")
+                continue
+
+            scope = policy.get("scope")
+            partition_name = policy.get("partition_name")
+            if scope == "global":
+                if partition_name:
+                    self.logger.error("Global OTDS password policy must not specify partition_name.")
+                    success = False
+                    continue
+                target_partition = None
+            elif scope == "partition":
+                if not isinstance(partition_name, str) or not partition_name.strip():
+                    self.logger.error("Partition OTDS password policy requires a non-empty partition_name.")
+                    success = False
+                    continue
+                target_partition = partition_name
+            else:
+                self.logger.error(
+                    "Invalid OTDS password policy scope -> '%s'; expected 'global' or 'partition'.",
+                    scope,
+                )
+                success = False
+                continue
+
+            # Accept the deprecated camelCase (OTDS API) field names as well:
+            policy = dict(policy)
+            for field, otds_field in _OTDS_PASSWORD_POLICY_FIELDS.items():
+                if otds_field in policy:
+                    self.logger.warning(
+                        "OTDS password policy field -> '%s' is deprecated; use '%s'.",
+                        otds_field,
+                        field,
+                    )
+                    value = policy.pop(otds_field)
+                    policy.setdefault(field, value)
+
+            metadata_fields = {"scope", "partition_name", "enabled", "name", "description"}
+            unsupported_fields = set(policy) - set(_OTDS_PASSWORD_POLICY_FIELDS) - metadata_fields
+            if unsupported_fields:
+                self.logger.error(
+                    "Unsupported OTDS password policy fields -> %s.",
+                    ", ".join(sorted(unsupported_fields)),
+                )
+                success = False
+                continue
+
+            update_values = {field: value for field, value in policy.items() if field in _OTDS_PASSWORD_POLICY_FIELDS}
+            if not update_values:
+                self.logger.error("OTDS password policy entry does not contain any policy fields.")
+                success = False
+                continue
+
+            invalid_field = None
+            for field, value in update_values.items():
+                if field in _OTDS_PASSWORD_POLICY_BOOLEAN_FIELDS:
+                    if not isinstance(value, bool):
+                        invalid_field = field
+                        break
+                elif not isinstance(value, int) or isinstance(value, bool) or value < 0:
+                    invalid_field = field
+                    break
+
+            if invalid_field:
+                self.logger.error(
+                    "Invalid value for OTDS password policy field -> '%s'; expected a non-negative integer%s.",
+                    invalid_field,
+                    " or boolean" if invalid_field in _OTDS_PASSWORD_POLICY_BOOLEAN_FIELDS else "",
+                )
+                success = False
+                continue
+
+            target = "global" if target_partition is None else "partition -> '{}'".format(target_partition)
+            self.logger.info("Apply OTDS password policy for %s...", target)
+            if not self._otds.update_password_policy(
+                update_values={_OTDS_PASSWORD_POLICY_FIELDS[field]: value for field, value in update_values.items()},
+                partition_name=target_partition,
+            ):
+                self.logger.error("Failed to apply OTDS password policy for %s.", target)
+                success = False
+
+        self.write_status_file(
+            success=success,
+            payload_section_name=section_name,
+            payload_section=self._password_policies,
         )
 
         return success

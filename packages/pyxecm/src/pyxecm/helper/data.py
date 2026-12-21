@@ -9,7 +9,7 @@ to Pandas data frame.
 from __future__ import annotations  # to allow using `Data` within class definitions
 
 __author__ = "Dr. Marc Diefenbruch"
-__copyright__ = "Copyright (C) 2024-2025, OpenText"
+__copyright__ = "Copyright (C) 2024-2026, OpenText"
 __credits__ = ["Kai-Philip Gatzweiler"]
 __maintainer__ = "Dr. Marc Diefenbruch"
 __email__ = "mdiefenb@opentext.com"
@@ -156,7 +156,7 @@ class Data:
                 raise ValueError(msg)
 
             # set the index
-            self._df.set_index(self._index_columns, inplace=True, drop=False)
+            self._df = self._df.set_index(self._index_columns, drop=False)
         else:
             self._index_columns = None
 
@@ -277,7 +277,7 @@ class Data:
             raise AttributeError(msg)
 
         # Protection and deletion logic...
-        self._df.drop(columns=key, inplace=True)
+        self._df = self._df.drop(columns=key)
 
     # end method definition
 
@@ -516,7 +516,7 @@ class Data:
                         new_df[col] = new_df[col].astype(dtype)
 
                 if self._index_columns is not None:
-                    new_df.set_index(self._index_columns, inplace=True, drop=False)
+                    new_df = new_df.set_index(self._index_columns, drop=False)
 
             # 3. Combine Data
             if self._df is None or self._df.empty:
@@ -580,7 +580,7 @@ class Data:
                 )
 
                 if current_index_names != target_index_names:
-                    self._df.set_index(self._index_columns, inplace=True, drop=False)
+                    self._df = self._df.set_index(self._index_columns, drop=False)
                     self.logger.debug("Applied index settings -> %s", self._index_columns)
 
         except Exception as e:
@@ -769,13 +769,14 @@ class Data:
 
         # Load data from JSON file
         try:
-            df = pd.read_json(
-                path_or_buf=json_path,
-                convert_dates=convert_dates,
-                compression=compression,
-                # With a schema the data types are defined by it - pandas must not infer them:
-                dtype=not self._schema,
-            )
+            # With a schema the data types are defined by it - pandas must not infer them:
+            read_json_args = {"path_or_buf": json_path, "compression": compression, "dtype": not self._schema}
+            # pandas >= 3.1 deprecates convert_dates. Keep it to disable date conversion while
+            # retaining dtype inference; there is no equivalent replacement yet. Allow its warning.
+            if convert_dates or self._schema:
+                df = pd.read_json(**read_json_args)
+            else:
+                df = pd.read_json(**read_json_args, convert_dates=False)
 
             if index_column and index_column not in df.columns:
                 self.logger.error(
@@ -929,7 +930,6 @@ class Data:
                 elif preserve_index:
                     df_with_index = self._df.reset_index(
                         names=index_column,
-                        inplace=False,
                     )
                     df_with_index.to_json(
                         path_or_buf=json_path,
@@ -1867,14 +1867,14 @@ class Data:
         """
 
         if inplace:
-            self._df.drop_duplicates(subset=unique_fields, inplace=True)
+            self._df = self._df.drop_duplicates(subset=unique_fields)
             if not self._index_columns:
-                self._df.reset_index(drop=True, inplace=True)
+                self._df = self._df.reset_index(drop=True)
             return self._df
         else:
-            df = self._df.drop_duplicates(subset=unique_fields, inplace=False)
+            df = self._df.drop_duplicates(subset=unique_fields)
             if not self._index_columns:
-                df = df.reset_index(drop=True, inplace=False)
+                df = df.reset_index(drop=True)
             return df
 
     # end method definition
@@ -1917,12 +1917,12 @@ class Data:
             )
 
         if inplace:
-            self._df.sort_values(by=sort_fields, inplace=True, ascending=ascending)
-            self._df.reset_index(drop=True, inplace=True)
+            self._df = self._df.sort_values(by=sort_fields, ascending=ascending)
+            self._df = self._df.reset_index(drop=True)
             return self._df
         else:
-            df = self._df.sort_values(by=sort_fields, inplace=False, ascending=ascending)
-            df = df.reset_index(drop=True, inplace=False)
+            df = self._df.sort_values(by=sort_fields, ascending=ascending)
+            df = df.reset_index(drop=True)
             return df
 
     # end method definition
@@ -2172,11 +2172,11 @@ class Data:
 
             # Deduplicate rows if required
             if make_unique:
-                self._df.drop_duplicates(subset=flatten_fields, inplace=True)
+                self._df = self._df.drop_duplicates(subset=flatten_fields)
 
         # Reset index explicitly if not handled during explode
         if reset_index:
-            self._df.reset_index(drop=True, inplace=True)
+            self._df = self._df.reset_index(drop=True)
 
         return self._df
 
@@ -2207,10 +2207,10 @@ class Data:
             )
 
         if inplace:
-            self._df.drop(column_names, axis=1, inplace=True)
+            self._df = self._df.drop(column_names, axis=1)
             return self._df
         else:
-            df = self._df.drop(column_names, axis=1, inplace=False)
+            df = self._df.drop(column_names, axis=1)
             return df
 
     # end method definition
@@ -2289,7 +2289,7 @@ class Data:
             )
             return False
 
-        self._df.rename(columns={old_column_name: new_column_name}, inplace=True)
+        self._df = self._df.rename(columns={old_column_name: new_column_name})
 
         return True
 
@@ -3043,10 +3043,11 @@ class Data:
         # end for condition
 
         if inplace:
-            self._df = filtered_df
-
+            # The returned data frame is self._df - it must be the one with the reset index:
             if reset_index:
-                self._df.reset_index(inplace=True, drop=True)
+                filtered_df = filtered_df.reset_index(drop=True)
+
+            self._df = filtered_df
 
         return filtered_df
 
@@ -3722,7 +3723,7 @@ class Data:
         """
 
         if index in self._df.index:
-            self._df.drop(index=index, inplace=True)
+            self._df = self._df.drop(index=index)
 
     # end method definition
 

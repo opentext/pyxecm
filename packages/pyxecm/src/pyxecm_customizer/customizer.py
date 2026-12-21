@@ -1,7 +1,7 @@
 """Module to automate Directory Services (OTDS) and Content Server (OTCS) configurations."""
 
 __author__ = "Dr. Marc Diefenbruch"
-__copyright__ = "Copyright (C) 2024-2025, OpenText"
+__copyright__ = "Copyright (C) 2024-2026, OpenText"
 __credits__ = ["Kai-Philip Gatzweiler"]
 __maintainer__ = "Dr. Marc Diefenbruch"
 __email__ = "mdiefenb@opentext.com"
@@ -673,12 +673,12 @@ class Customizer:
 
     # end method definition
 
-    def init_otds(self) -> OTDS:
+    def init_otds(self) -> OTDS | None:
         """Initialize the OTDS object and parameters and authenticate at OTDS once it is ready.
 
         Returns:
-            OTDS:
-                The OTDS object
+            OTDS | None:
+                The OTDS object, or None if initialization fails.
 
         """
 
@@ -727,14 +727,7 @@ class Customizer:
 
         if self.settings.otds.disable_password_policy:
             self.logger.info("Disable OTDS password expiry...")
-            # Setting the value to 0 disables password expiry.
-            # The default is 90 days and we may have Terrarium
-            # instances that are running longer than that. This
-            # avoids problems with customizer re-runs of
-            # instances that are > 90 days old.
-            otds_object.update_password_policy(
-                update_values={"passwordMaximumDuration": 0},
-            )
+            otds_object.update_password_policy(update_values={"passwordMaximumDuration": 0})
 
         return otds_object
 

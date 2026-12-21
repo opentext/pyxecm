@@ -71,9 +71,8 @@ class CustomizerSettingsOTDS(BaseModel):
     enable_audit: bool = Field(default=True, description="Enable the OTDS Audit")
     disable_password_policy: bool = Field(
         default=True,
-        description="Switch to disable the default OTDS password policy",
+        description="Disable OTDS password expiry by default. A passwordPolicies payload can override it.",
     )
-
     url: HttpUrl | None = Field(default=None, description="URL of the OTDS service")
     url_internal: HttpUrl | None = Field(default=None, description="Internal URL of the OTDS service")
 
@@ -494,14 +493,16 @@ class Settings(BaseSettings):
         description="Stop the payload processing when an error during the transport package deployment occurs. This can be useful for debugging, to identify missing dependencies.",
     )
 
+    # Defaults are sequential: concurrent transport deployments and unpacks run into duplicate
+    # DataIDs in Content Server 27.2 (KID_Seq ID block allocation, defect 5967023).
     transport_parallel_workers: int = Field(
-        default=4,
+        default=1,
         ge=1,
         description="Maximum number of transport packages that are deployed in parallel. Only consecutive transport packages with the same 'parallel_group' in the payload are deployed in parallel. Set to 1 to always deploy one transport package after the other.",
     )
 
     transport_unpack_ahead_workers: int = Field(
-        default=2,
+        default=0,
         ge=0,
         description="Maximum number of transport packages that are unpacked ahead of their deployment at the same time. Only transport packages with 'unpack_ahead' in the payload are unpacked ahead. Set to 0 to never unpack transport packages ahead.",
     )

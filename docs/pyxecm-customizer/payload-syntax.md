@@ -160,7 +160,87 @@ processed if it is listed in `payloadSections`; its position in that list define
 
 ### OTDS Customizing Syntax
 
-The payload syntax for OTDS customizing uses the following lists (the list elements are maps):
+The payload supports the following OTDS settings and sections:
+
+#### Password policies
+
+Configure OTDS password policies in the dedicated `passwordPolicies` payload section,
+not under `customizerSettings`. Each entry must set `scope` to `global` or `partition`.
+Partition entries also require `partition_name`. The customizer applies this section
+where it appears in `payloadSections`; place it after `partitions` when configuring a
+partition created by the same payload and before user provisioning. Partition-specific
+policies are supported for non-synchronized OTDS partitions.
+
+Policy values are sent as a partial update. Supported fields are
+`password_history_maximum_count`, `days_before_new_password_may_be_changed`,
+`password_maximum_duration`, `days_before_old_password_may_be_reused`, `lockout_failure_count`,
+`lockout_duration`, `minimum_number_of_characters`, `complex_password_validation_enabled`,
+`minimum_number_of_digits`, `minimum_number_of_symbols`, `minimum_number_of_uppercase`,
+`minimum_number_of_lowercase`, `minimum_changes_to_previous_password`,
+`max_number_of_consecutive_an_chars_in_password`, and `block_common_password`. Numeric fields
+must be non-negative integers; boolean fields are `complex_password_validation_enabled`
+and `block_common_password`. A value of `0` disables the corresponding numeric
+requirement where supported by OTDS. The former camelCase field names of the OTDS
+REST API (for example `minimumNumberOfCharacters`) are still accepted but deprecated.
+
+The legacy `customizerSettings.otds.disable_password_policy` setting still disables
+password expiry only by setting `password_maximum_duration` to `0`. A value explicitly
+configured in `passwordPolicies` is applied later and takes precedence.
+
+=== "Terraform / HCL"
+
+    ```terraform
+    payloadSections = [
+      { name = "partitions", enabled = true },
+      { name = "passwordPolicies", enabled = true },
+      { name = "users", enabled = true },
+    ]
+
+    passwordPolicies = [
+      {
+        scope                               = "global"
+        minimum_number_of_characters        = 12
+        complex_password_validation_enabled = true
+        minimum_number_of_digits            = 1
+        minimum_number_of_symbols           = 1
+        minimum_number_of_uppercase         = 1
+        minimum_number_of_lowercase         = 1
+        block_common_password               = false
+      },
+      {
+        scope                        = "partition"
+        partition_name               = "Content Server Members"
+        minimum_number_of_characters = 14
+        password_maximum_duration    = 90
+      },
+    ]
+    ```
+
+=== "YAML"
+
+    ```yaml
+    payloadSections:
+      - name: partitions
+        enabled: true
+      - name: passwordPolicies
+        enabled: true
+      - name: users
+        enabled: true
+
+    passwordPolicies:
+      - scope: global
+        minimum_number_of_characters: 12
+        complex_password_validation_enabled: true
+        minimum_number_of_digits: 1
+        minimum_number_of_symbols: 1
+        minimum_number_of_uppercase: 1
+        minimum_number_of_lowercase: 1
+        block_common_password: false
+      - scope: partition
+        partition_name: Content Server Members
+        minimum_number_of_characters: 14
+        password_maximum_duration: 90
+    ```
 
 #### resources
 
@@ -1465,8 +1545,11 @@ Transport packages are deployed one after the other in the order of the list. To
 
 - Consecutive list elements with the same `parallel_group` are deployed at the same time. The whole group is finished before the next list element starts.
 - A list element without `parallel_group`, or with a different group name, is deployed after everything before it - so the order of the list still defines the order between groups and single packages.
-- At most `transport_parallel_workers` packages are deployed at the same time (customizer setting, environment variable `TRANSPORT_PARALLEL_WORKERS`, default `4`). With a value of `1` all packages are deployed one after the other, even if groups are defined.
+- At most `transport_parallel_workers` packages are deployed at the same time (customizer setting, environment variable `TRANSPORT_PARALLEL_WORKERS`, default `1`). With a value of `1` all packages are deployed one after the other, even if groups are defined. Set it higher (for example `4`) to deploy groups in parallel.
 - A payload without `parallel_group` is processed exactly as before.
+
+!!! warning "Content Server 27.2"
+    The defaults deploy and unpack all packages one after the other, also if `parallel_group` or `unpack_ahead` is set. Content Server 27.2 can assign the same DataID to objects that are created at the same time in different sessions (defect 5967023), so parallel deployments and unpacks fail with duplicate key errors there. Only raise the two settings for Content Server versions without this defect.
 
 Only put packages into the same group if none of them needs objects of another one in the group (for example a content package that needs a folder created by another content package), and if they do not contain the same object. The same applies to `contentTransportPackages` and `transportPackagesPost`.
 
@@ -1474,7 +1557,7 @@ A part of the deployment time is needed to unpack a package. This part does not 
 
 - `unpack_ahead` (bool, optional, default `false`): the package is uploaded and unpacked in the background, starting with the payload section, while earlier packages are deployed. The order of the deployments does not change. If this fails, the package is unpacked during its deployment as usual.
 - `exclusive` (bool, optional, default `false`): no package is unpacked in the background while this package is deployed. Running background jobs are finished before, jobs that have not been started are dropped (these packages are unpacked during their deployment). Use it for packages that create custom columns.
-- At most `transport_unpack_ahead_workers` packages are unpacked in the background at the same time (customizer setting, environment variable `TRANSPORT_UNPACK_AHEAD_WORKERS`, default `2`). With a value of `0` no package is unpacked ahead.
+- At most `transport_unpack_ahead_workers` packages are unpacked in the background at the same time (customizer setting, environment variable `TRANSPORT_UNPACK_AHEAD_WORKERS`, default `0`). With a value of `0` no package is unpacked ahead. Set it higher (for example `2`) to use `unpack_ahead`.
 
 === "Terraform / HCL"
 
@@ -4035,13 +4118,13 @@ Each list element is a dictionary with these fields:
     - `path` (str, mandatory) - directory in the AppWorks pod that contains the project artifacts. For a newly created workspace the content of this directory is copied into the workspace.
     - `projects` (list, optional) - list of projects in the workspace that are published
         - `name` (str, mandatory) - name of the project
-        - `documentId` (str, mandatory) - document ID of the project
+        - `document_id` (str, mandatory) - document ID of the project. The former name `documentId` is still accepted but deprecated.
         - `mcp_solution_name` (str, optional) - add the published solution to the AppWorks MCP configuration. MCP configuration failures are logged and do not fail the organization.
         - `data_import` (mapping, optional) - spreadsheet data to import after publication. Add an enabled `appworksDataImports` entry to `payloadSections` **after** `appworks` and any required restart and role assignment sections.
             - `enabled` (bool, optional, default = `true`)
             - `file_path` or `file_url` - exactly one local workbook path or HTTP(S) URL
             - `request_json_path` or `request_json_url` - exactly one local request JSON path or HTTP(S) URL; its `solution` field must be a JSON-encoded string
-            - `project_meta` (mapping, mandatory) - must contain `entities` and `homepageLayoutID`; optional fields override generated metadata.
+            - `project_meta` (mapping, mandatory) - must contain `entities` and `homepage_layout_id` (the deprecated name `homepageLayoutID` is still accepted); optional fields override generated metadata.
 - `entities` (list, optional) - list of entities to create in the organization. Existing categories, priorities, case types and customers (identified by name) are skipped.
     - `type` (str, mandatory) - one of `category`, `priority`, `caseType`, `customer`, `case`
     - `name` (str, mandatory for all types except `case`) - name of the entity
@@ -4077,8 +4160,8 @@ Multiple entries for the same organization are supported and processed in payloa
             path         = "/opt/appworks/projects/contracts"
             projects = [
               {
-                name       = "ContractApp"
-                documentId = "0a1b2c3d-1111-2222-3333-444455556666"
+                name        = "ContractApp"
+                document_id = "0a1b2c3d-1111-2222-3333-444455556666"
               }
             ]
           }
@@ -4139,7 +4222,7 @@ Multiple entries for the same organization are supported and processed in payloa
         path: /opt/appworks/projects/contracts
         projects:
         - name: ContractApp
-          documentId: 0a1b2c3d-1111-2222-3333-444455556666
+          document_id: 0a1b2c3d-1111-2222-3333-444455556666
       entities:
       - type: category
         name: Loans

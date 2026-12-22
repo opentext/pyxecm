@@ -4477,12 +4477,14 @@ class OTCS:
 
         Returns:
             str | None:
-                Two-letter language code (e.g. 'en', 'de', 'fr'), or None if neither the
-                user preference nor the system default can be determined.
+                Two-letter language code (e.g. 'en', 'de', 'fr'), or None if the user profile
+                request fails or the system default cannot be determined.
 
         """
 
         response = self.get_user_profile()
+        if response is None:
+            return None
 
         # The preferences are a list of sections - not a dict keyed by the section name.
         # Each section names itself in 'config_name', e.g.:
@@ -4493,7 +4495,7 @@ class OTCS:
         # ]}
         # The order of the sections is not guaranteed, so we have to search for the
         # 'General' section instead of accessing it by its position:
-        for result in (response or {}).get("results") or []:
+        for result in response.get("results") or []:
             data = result.get("data") or {}
             if data.get("config_name") != "General":
                 continue

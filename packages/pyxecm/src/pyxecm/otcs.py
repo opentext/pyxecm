@@ -7648,10 +7648,14 @@ class OTCS:
         REST API: POST /api/v2/nodes/list (body: {"ids": [...], "fields": ...})
 
         Behavior (live-verified with OTCM 26.2):
-        * All nodes are delivered with one request (verified with more than 20 IDs; no limit is
+        * All nodes are delivered with one request (verified with 210 IDs; no limit is
           documented) - the results are a list.
         * Sub-fields work, e.g. fields="properties{id,name_multilingual}" delivers only these two
           properties per node (see get_node_names_multilingual()).
+        * Names and descriptions in all metadata languages of many nodes at once (e.g. business
+          workspaces, whose instance and related-items REST APIs deliver no 'name_multilingual'):
+          fields="properties{id,name_multilingual,description_multilingual}". Languages without a
+          value have an empty string.
         * IDs of nodes that do not exist (or the calling user cannot see) are silently left out -
           no error; with only such IDs the results are an empty list.
         * An empty list of IDs is an error (None).
@@ -16833,6 +16837,14 @@ class OTCS:
         with the template IDs for the template names in all metadata languages.
         'wksp_info' is always delivered (no 'expand_wksp_info' needed).
 
+        The ontology of the workspace type is in the properties: 'relations' (each predicate is one
+        phrase with its translations, e.g. {'en': 'has', 'de': 'hat', ...}), 'wksp_type_alias_names'
+        (synonyms) and 'wksp_type_key_aspects' (both language code -> list of strings, OTCM 26.4 and
+        newer), and 'wksp_descriptions' (language code -> text, already in OTCM 26.2).
+        'wksp_descriptions' is NOT the node description of the configuration node of the workspace
+        type ('config_node_id', subtype 864) - both exist side by side with different texts. Use
+        get_node() with the 'config_node_id' for the node description.
+
         REST API: GET /api/v2/businessworkspacetypes/{type_id}?expand_templates=true
 
         Args:
@@ -17150,13 +17162,23 @@ class OTCS:
         relations: list[dict] | None = None,
         synonyms: dict[str, list[str]] | None = None,
         key_aspects: dict[str, list[str]] | None = None,
+        descriptions: dict[str, str] | None = None,
     ) -> dict | None:
         """Update workspace type ontology information.
 
-        Currently its main purpose is to update the ontology relations,
-        synonyms and key aspects for a given workspace type.
+        Updates the ontology relations, synonyms, key aspects and descriptions of a
+        workspace type. Values that are None (or empty) are not sent and stay unchanged.
+        The relations that are sent replace all relations of the workspace type - to add
+        a relation, send the existing relations (from get_workspace_type_details()) as well.
+        For synonyms, key aspects and descriptions only the languages that are sent are
+        replaced - the other languages keep their values. Predicates may contain only some
+        languages - OTCM adds the missing ones as empty strings. (All live-verified with OTCM 26.4,
+        the relations and predicates also with OTCM 26.2.)
 
-        NOTE: This method can only be used with OTCM 26.2 or newer!
+        NOTE: This method can only be used with OTCM 26.2 or newer! Synonyms, key aspects
+        and descriptions need OTCM 26.4 or newer.
+
+        REST API: PUT /api/v2/businessworkspacetypes/{type_id}
 
         Args:
             type_id (int):
@@ -17166,21 +17188,33 @@ class OTCS:
                 This is a list of dictionaries with the following structure:
                 {
                     "target_wksp_type_id": int,
-                    "rel_type": either "child" or "parent"
-                    "predicates": list of predicate strings,
+                    "rel_type": "Child" or "Parent" (capitalized),
+                    "predicates": list of predicates. Each predicate is one phrase with its
+                                  translations - a dictionary with language codes as keys,
+                                  e.g. [{"en": "has", "de": "hat"}, {"en": "pursues"}]
                 }
             synonyms (dict[str, list[str]] | None, optional):
                 Dictionary of synonyms to set for the workspace type. Keys are language codes
-                and values are lists of synonyms. Synonyms are important for entity extraction
-                of user queries in Content Aviator.
+                and values are lists of synonyms, e.g. {"en": ["Client"], "de": ["Mandant"]}.
+                Synonyms are important for entity extraction of user queries in Content Aviator.
             key_aspects (dict[str, list[str]] | None, optional):
                 Dictionary of key aspects to set for the workspace type. Keys are language codes
                 and values are lists of key aspects. Key aspects can be used by Content Aviator
                 for tailored workspace summaries.
+            descriptions (dict[str, str] | None, optional):
+                Dictionary of descriptions to set for the workspace type. Keys are language codes
+                and values are the descriptions, e.g. {"en": "A customer", "de": "Ein Kunde"}.
+                This sets "wksp_descriptions" - the multilingual description of the workspace
+                type configuration. It is NOT the node description of the configuration node of
+                the workspace type (config_node_id, subtype 864): both exist side by side and are
+                independent of each other. Use update_item() with the config_node_id for the node
+                description. Languages that are not in the dictionary keep their current description
+                (live-verified with OTCM 26.4). OTCM 26.2 already supports "wksp_descriptions" (GET and
+                PUT, live-verified), but this method only sends it for OTCM 26.4 and newer.
 
         Returns:
             dict | None:
-                Workspace Types or None if the request fails.
+                The REST API response or None if the request fails.
 
         """
 
@@ -17208,6 +17242,11 @@ class OTCS:
                 workspace_type_put_body["wksp_type_key_aspects"] = key_aspects
             else:
                 self.logger.warning("Key aspects for workspace types are not supported in OTCM versions below 26.4.")
+        if descriptions:
+            if otcs_version >= 26.4:
+                workspace_type_put_body["wksp_descriptions"] = descriptions
+            else:
+                self.logger.warning("Descriptions for workspace types are not supported in OTCM versions below 26.4.")
 
         self.logger.debug("Update workspace type with ID -> %d; calling -> %s", type_id, request_url)
 

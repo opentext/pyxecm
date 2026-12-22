@@ -2203,23 +2203,42 @@ Each step is a dictionary with these fields:
 
 `ontologies` is a list of ontologies (domains). An ontology describes relationships between workspace types (entities) and optionally synonyms and key aspects of these types. The workspace types must already exist, so list this section in `payloadSections` after the transport packages that create them.
 
-The same workspace type can be part of multiple ontologies. In this case the synonyms, key aspects and predicates of all ontologies are merged, and relationships that already exist on the workspace type are not duplicated.
+The same workspace type can be part of multiple ontologies. In this case the synonyms, key aspects and predicates of all ontologies are merged. Relationships that already exist on the workspace type are not duplicated: the predicates of the payload are merged into them, so predicates and translations can be added to existing relationships.
 
 Each list element is a dictionary with these fields:
 
 - `enabled` (bool, optional, default = `true`) - switch to turn the payload element on or off
 - `name` (str, mandatory) - name of the ontology / domain
-- `locale` (str, optional, default = system default metadata language of Content Management, or `en`) - language code used for synonyms, key aspects and predicates that are given as plain strings
+- `locale` (str, optional, default = system default metadata language of Content Management, or `en`) - language code used for descriptions, synonyms, key aspects and predicates that are given as plain strings. Set it explicitly to the language the plain strings are written in: the default is the default metadata language of the target system, not the language of the text - English predicates in a payload without `locale` are stored as German on a system with German as default metadata language. Use a language code that is enabled as metadata language in Content Management (e.g. `iw` for Hebrew).
 - `entities` (list of dict, mandatory) - the workspace types that are part of the ontology. If empty, the ontology is skipped. Each element has these keys:
     - `name` (str, mandatory) - name of an existing workspace type
-    - `description` (str, optional, default = empty) - free text description of the workspace type. Domains, synonyms and key aspects are appended to it for older versions of Content Management that have no native support for these values.
+    - `description` (str or dict, optional, default = empty) - free text description of the workspace type. Either a string (assigned to `locale`) or a dictionary with language codes as keys and the descriptions as values. If the workspace type is in several ontologies, the first description per language is used. Where it is stored depends on the version of Content Management - see [Where the ontology is stored](#where-the-ontology-is-stored).
     - `synonyms` (list of str or dict, optional) - synonyms of the workspace type. Either a list of strings (assigned to `locale`) or a dictionary with language codes as keys and lists of strings as values.
     - `key_aspects` (list of str or dict, optional) - key aspects of the workspace type. Same format as `synonyms`.
 - `relationships` (list of dict, mandatory) - the relationships between workspace types. If empty, the ontology is skipped. Each element has these keys:
     - `source_type` (str, mandatory) - name of the workspace type the relationship starts from. It should be listed in `entities`, as relationships are only processed for the entities of the ontology.
     - `target_type` (str, mandatory) - name of the existing workspace type the relationship points to
     - `direction` (str, optional, default = `child`) - type of the relationship. Either `child` or `parent`.
-    - `predicates` (list of str or dict, optional) - phrases that describe the relationship (e.g. "has"). Each element is either a string (assigned to `locale`) or a dictionary with a language code as key and the phrase as value.
+    - `predicates` (list of str or dict, optional) - phrases (verbs) that describe the relationship (e.g. "has"). Each element is one predicate: either a string (assigned to `locale`) or a dictionary with language codes as keys and the translations of the same phrase as values (e.g. `{ en = "has", de = "hat" }`). Put the translations of a phrase into one dictionary - separate elements are separate predicates. A predicate of the payload is the same as a predicate of an existing relationship if both have the same phrase (case ignored) in one language; its translations are then set from the payload.
+
+##### Where the ontology is stored
+
+A workspace type has two different descriptions in Content Management, which exist side by side and are independent of each other:
+
+- the **node description** of the configuration node of the workspace type (the item of type "Workspace Type" in Business Administration) - the general description every item has
+- the **multilingual description of the workspace type** itself (`wksp_descriptions` in the REST API for workspace types)
+
+The `ontologies` section writes to them as follows:
+
+| Value | Content Management 26.4 and newer | Content Management 26.2 | Older versions |
+|---|---|---|---|
+| `description` | multilingual description of the workspace type, all languages | node description of the configuration node, in `locale` only | node description, in `locale` only |
+| `synonyms` | synonyms of the workspace type, per language | appended to the node description as `Synonyms: ...` | appended to the node description |
+| `key_aspects` | key aspects of the workspace type, per language | appended to the node description as `Key Aspects: ...` | appended to the node description |
+| domains (`name` of the ontologies) | not stored in a workspace type field | appended to the node description as `Domains: ...` | appended to the node description |
+| `relationships` and `predicates` | relationships of the workspace type, predicates in all languages | relationships of the workspace type, predicates in all languages | not stored in a workspace type field |
+
+In Content Management 26.4 and newer the node description of the configuration node is not changed. In all versions the merged ontology of all processed ontologies (including domains) is also written as the file `ontology.json` to the `Administration` folder of the Enterprise Workspace (or the Personal Workspace of the admin user). This file has a flat list of values without languages.
 
 === "Terraform / HCL"
 
@@ -2237,7 +2256,11 @@ Each list element is a dictionary with these fields:
             key_aspects = ["Contract Value", "Expiration Date"]
           },
           {
-            name     = "Vendor"
+            name        = "Vendor"
+            description = {
+              en = "A company that supplies goods or services"
+              de = "Ein Unternehmen, das Waren oder Dienstleistungen liefert"
+            }
             synonyms = {
               en = ["Supplier"]
               de = ["Lieferant"]
@@ -2249,7 +2272,7 @@ Each list element is a dictionary with these fields:
             source_type = "Contract"
             target_type = "Vendor"
             direction   = "child"
-            predicates  = ["is signed with", { de = "wird abgeschlossen mit" }]
+            predicates  = ["is managed by", { en = "is signed with", de = "wird abgeschlossen mit" }]
           }
         ]
       }
@@ -2272,6 +2295,9 @@ Each list element is a dictionary with these fields:
         - Contract Value
         - Expiration Date
       - name: Vendor
+        description:
+          en: A company that supplies goods or services
+          de: Ein Unternehmen, das Waren oder Dienstleistungen liefert
         synonyms:
           en:
           - Supplier
@@ -2282,8 +2308,9 @@ Each list element is a dictionary with these fields:
         target_type: Vendor
         direction: child
         predicates:
-        - is signed with
-        - de: wird abgeschlossen mit
+        - is managed by
+        - en: is signed with
+          de: wird abgeschlossen mit
     ```
 
 #### workspacePermissions

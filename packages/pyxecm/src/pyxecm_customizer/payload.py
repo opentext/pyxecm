@@ -15146,9 +15146,10 @@ class Payload:
                     workspace_type_name,
                     {
                         "name": workspace_type_name,
-                        "free_text": entity.get(
-                            "description", ""
-                        ),  # free_text is the original description of the workspace type
+                        # free_text is the "description" of the entity in the payload (locale -> text).
+                        # It is NOT read from OTCM. Where it is written depends on the OTCM version
+                        # (see the comments below where it is used):
+                        "free_text": {},
                         # synonyms and key aspects are accumulated per language code (locale -> set):
                         "synonyms": {},
                         "key_aspects": {},
@@ -15159,10 +15160,35 @@ class Payload:
                 # Payload values may be a flat list (default locale) or a dict keyed by language code:
                 self._merge_multilingual_values(entity_data["synonyms"], entity.get("synonyms"), default_locale)
                 self._merge_multilingual_values(entity_data["key_aspects"], entity.get("key_aspects"), default_locale)
+                # The description may be a string (default locale) or a dict keyed by language code.
+                # The first description per language wins:
+                description = entity.get("description") or {}
+                for locale, text in (
+                    description.items() if isinstance(description, dict) else [(default_locale, description)]
+                ):
+                    if text:
+                        entity_data["free_text"].setdefault(locale, text)
 
-                # As OTCM has no datastructure for synonyms, key aspects and domains we store them
-                # in the description field. We keep the payload free text first and append the
-                # managed sections (alphabetically sorted) with the accumulated values:
+                # A workspace type has two different descriptions in OTCM - do not mix them up:
+                #
+                # 1. The node description of the configuration node of the workspace type
+                #    (config_node_id, subtype 864 "Workspace Type"). This is the generic description
+                #    every node has ("description" / "description_multilingual" of the node), read and
+                #    written with the nodes REST API (GET/PUT /api/v2/nodes/{id}, update_item()).
+                # 2. The multilingual description of the workspace type configuration itself:
+                #    "wksp_descriptions" in the businessworkspacetypes REST API
+                #    (GET/PUT /api/v2/businessworkspacetypes/{id}), language code -> text.
+                #
+                # Both exist side by side and are independent of each other. Verified read-only on
+                # OTCM 26.2 (OllieAI, workspace type 13): the node description holds the "Domains: ..."
+                # text written by this method, while "wksp_descriptions" holds a different text that
+                # was entered in OTCM. OTCM 26.2 already delivers "wksp_descriptions" but has no
+                # "wksp_type_alias_names" and "wksp_type_key_aspects" - these come with OTCM 26.4.
+                #
+                # OTCM < 26.4 has no fields for synonyms and key aspects, and no OTCM version has
+                # a field for domains. For OTCM < 26.4 we therefore write the payload free text (in the
+                # default locale) plus the managed sections (alphabetically sorted) with the accumulated
+                # domains, synonyms and key aspects into the NODE description (1.) of the configuration node:
                 managed_sections = {
                     "Domains": sorted(entity_data["ontologies"]),
                     "Synonyms": self._flatten_multilingual_values(entity_data["synonyms"]),
@@ -15171,13 +15197,22 @@ class Payload:
                 managed_lines = [
                     "{}: {}".format(label, ", ".join(values)) for label, values in managed_sections.items() if values
                 ]
-                workspace_type_description = "\n".join([entity_data["free_text"], *managed_lines]).strip()
+                entity_descriptions = entity_data["free_text"]
+                workspace_type_description = "\n".join(
+                    [
+                        entity_descriptions.get(default_locale) or next(iter(entity_descriptions.values()), ""),
+                        *managed_lines,
+                    ]
+                ).strip()
+                # The merged ontology JSON file gets the same combined text as the node description:
                 entity_data["description"] = workspace_type_description
 
-                # TODO: updating properties of workspace types is currently not
-                # working as expected. 26.4 has native support for synonyms, key aspects,
-                # but NOT for domains. So domains would still need to be managed manually
-                # in the description field which is not working with 26.4:
+                # For OTCM 26.4 and newer the node description is NOT written. The free text goes
+                # into "wksp_descriptions" (2.) instead, synonyms and key aspects into their native fields
+                # (see update_workspace_type_ontology() below). Domains have no field in OTCM 26.4 -
+                # they are only kept in the merged ontology JSON file written at the end of this method.
+                # TODO: writing the node description of the configuration node was not working as
+                # expected with OTCM 26.4 - this is why it is skipped there:
                 if otcs_version < 26.4:
                     response = self._otcs.update_item(
                         node_id=workspace_type_node_id,
@@ -15195,7 +15230,7 @@ class Payload:
                 # and entities can occur in multiple of the ontologies we need to
                 # initialize the existing relationships first:
                 entity_relations = self._otcs.get_result_value(response=workspace_type, key="relations") or []
-                added = 0
+                changed = 0
                 for rel in relationships:
                     if rel.get("source_type") != workspace_type_name:
                         # We only want the relationships originating from the
@@ -15227,33 +15262,67 @@ class Payload:
                     # Get the relationship type. We need it capitalized:
                     rel_type = rel.get("direction", "child").title()
 
-                    # Skip if this relationship already exists
-                    if any(
-                        r.get("target_wksp_type_id") == int(target_wksp_type_id) and r.get("rel_type") == rel_type
-                        for r in entity_relations
-                    ):
+                    # A predicate is one phrase with its translations (dict keyed by language code).
+                    # Plain strings in the payload are interpreted as the default locale:
+                    payload_predicates = [
+                        predicate if isinstance(predicate, dict) else {default_locale: predicate}
+                        for predicate in rel.get("predicates", [])
+                    ]
+
+                    existing_relation = next(
+                        (
+                            r
+                            for r in entity_relations
+                            if r.get("target_wksp_type_id") == int(target_wksp_type_id)
+                            and r.get("rel_type") == rel_type
+                        ),
+                        None,
+                    )
+                    if not existing_relation:
+                        entity_relations.append(
+                            {
+                                "target_wksp_type_id": int(target_wksp_type_id),
+                                "rel_type": rel_type,  # the REST API requires Child and Parent capitalized
+                                "predicates": payload_predicates,
+                            }
+                        )
+                        changed += 1
+                    else:
+                        # The relationship already exists (in OTCM or from an earlier ontology). Merge the
+                        # payload predicates into it: a payload predicate is the same as an existing one if
+                        # both have the same phrase (case ignored) in one language. Then the payload
+                        # translations are set (payload is master). Otherwise the predicate is added:
+                        existing_predicates = existing_relation.setdefault("predicates", [])
+                        for payload_predicate in payload_predicates:
+                            translations = {locale: text for locale, text in payload_predicate.items() if text}
+                            if not translations:
+                                continue
+                            matching_predicate = next(
+                                (
+                                    p
+                                    for p in existing_predicates
+                                    if any(
+                                        (p.get(locale) or "").casefold() == text.casefold()
+                                        for locale, text in translations.items()
+                                    )
+                                ),
+                                None,
+                            )
+                            if not matching_predicate:
+                                existing_predicates.append(translations)
+                                changed += 1
+                            elif any(matching_predicate.get(locale) != text for locale, text in translations.items()):
+                                matching_predicate.update(translations)
+                                changed += 1
                         self.logger.debug(
-                            "Relationship from entity type -> '%s' (%s) to -> '%s' (%s) of relationship type -> '%s' already exists (existing relationships -> %s). Skipping duplicate...",
+                            "Relationship from entity type -> '%s' (%s) to -> '%s' (%s) of relationship type -> '%s' already exists. Merged predicates -> %s",
                             workspace_type_name,
                             workspace_type_id,
                             target_wksp_type_name,
                             target_wksp_type_id,
                             rel_type,
-                            str(entity_relations),
+                            str(existing_predicates),
                         )
-                        continue
-
-                    entity_relations.append(
-                        {
-                            "target_wksp_type_id": int(target_wksp_type_id),
-                            "rel_type": rel_type,  # the REST API requires Child and Parent capitalized
-                            "predicates": [
-                                predicate if isinstance(predicate, dict) else {default_locale: predicate}
-                                for predicate in rel.get("predicates", [])
-                            ],  # the REST API supports multi-lingual. If the payload has plain strings as elements we interpret this as english only
-                        }
-                    )
-                    added += 1
 
                     # Build the merged relationships structure:
                     rel_key = (workspace_type_name, target_wksp_type_name, rel_type)
@@ -15281,23 +15350,27 @@ class Payload:
                 # end for rel in relationships
 
                 if otcs_version >= 26.4:
-                    # The REST API supports multi-lingual synonyms/key aspects keyed by language code:
+                    # The REST API supports multi-lingual synonyms/key aspects/descriptions keyed by language code:
                     synonyms = {locale: sorted(values) for locale, values in entity_data["synonyms"].items()} or None
                     key_aspects = {
                         locale: sorted(values) for locale, values in entity_data["key_aspects"].items()
                     } or None
+                    # Only the payload free text (all languages, without the managed sections)
+                    # goes into "wksp_descriptions" - NOT into the node description of the configuration node:
+                    descriptions = entity_descriptions or None
                 else:
                     synonyms = None
                     key_aspects = None
+                    descriptions = None
 
-                # Only send relations if we actually added new ones - we don't want to
+                # Only send relations if we actually added or changed some - we don't want to
                 # overwrite existing relationships with empty or unchanged data:
-                relations_to_update = entity_relations if (entity_relations and added > 0) else None
+                relations_to_update = entity_relations if (entity_relations and changed > 0) else None
 
-                # Nothing to update for this entity (no new relations, synonyms or key aspects):
-                if not relations_to_update and not synonyms and not key_aspects:
+                # Nothing to update for this entity (no new relations, synonyms, key aspects or descriptions):
+                if not relations_to_update and not synonyms and not key_aspects and not descriptions:
                     self.logger.info(
-                        "No new relationships, synonyms or key aspects to add for entity type -> '%s'. Skipping...",
+                        "No new relationships, synonyms, key aspects or descriptions to add for entity type -> '%s'. Skipping...",
                         workspace_type_name,
                     )
                     continue
@@ -15313,6 +15386,7 @@ class Payload:
                         relations=relations_to_update,
                         synonyms=synonyms,
                         key_aspects=key_aspects,
+                        descriptions=descriptions,
                     )
                     if not response:
                         self.logger.error(
@@ -15325,15 +15399,18 @@ class Payload:
                     details = []
                     if relations_to_update:
                         details.append(
-                            "{} new relationship{}".format(
+                            "{} relationship{} ({} new relationships or predicates)".format(
                                 len(relations_to_update),
                                 "" if len(relations_to_update) == 1 else "s",
+                                changed,
                             )
                         )
                     if synonyms:
                         details.append("synonyms -> {}".format(synonyms))
                     if key_aspects:
                         details.append("key aspects -> {}".format(key_aspects))
+                    if descriptions:
+                        details.append("descriptions -> {}".format(descriptions))
                     self.logger.info(
                         "Successfully updated entity type -> '%s' with %s.",
                         workspace_type_name,

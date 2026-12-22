@@ -1380,6 +1380,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="ontologies">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#where-the-ontology-is-stored" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Where the ontology is stored
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
         
           <li class="md-nav__item">
@@ -2553,6 +2570,23 @@
       
     </span>
   </a>
+  
+    <nav class="md-nav" aria-label="ontologies">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#where-the-ontology-is-stored" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Where the ontology is stored
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
         
@@ -5130,15 +5164,15 @@ at the position where the workflows should be started (after the workspaces have
 </div>
 <h4 id="ontologies">ontologies<a class="headerlink" href="#ontologies" title="Permanent link">&para;</a></h4>
 <p><code>ontologies</code> is a list of ontologies (domains). An ontology describes relationships between workspace types (entities) and optionally synonyms and key aspects of these types. The workspace types must already exist, so list this section in <code>payloadSections</code> after the transport packages that create them.</p>
-<p>The same workspace type can be part of multiple ontologies. In this case the synonyms, key aspects and predicates of all ontologies are merged, and relationships that already exist on the workspace type are not duplicated.</p>
+<p>The same workspace type can be part of multiple ontologies. In this case the synonyms, key aspects and predicates of all ontologies are merged. Relationships that already exist on the workspace type are not duplicated: the predicates of the payload are merged into them, so predicates and translations can be added to existing relationships.</p>
 <p>Each list element is a dictionary with these fields:</p>
 <ul>
 <li><code>enabled</code> (bool, optional, default = <code>true</code>) - switch to turn the payload element on or off</li>
 <li><code>name</code> (str, mandatory) - name of the ontology / domain</li>
-<li><code>locale</code> (str, optional, default = system default metadata language of Content Management, or <code>en</code>) - language code used for synonyms, key aspects and predicates that are given as plain strings</li>
+<li><code>locale</code> (str, optional, default = system default metadata language of Content Management, or <code>en</code>) - language code used for descriptions, synonyms, key aspects and predicates that are given as plain strings. Set it explicitly to the language the plain strings are written in: the default is the default metadata language of the target system, not the language of the text - English predicates in a payload without <code>locale</code> are stored as German on a system with German as default metadata language. Use a language code that is enabled as metadata language in Content Management (e.g. <code>iw</code> for Hebrew).</li>
 <li><code>entities</code> (list of dict, mandatory) - the workspace types that are part of the ontology. If empty, the ontology is skipped. Each element has these keys:<ul>
 <li><code>name</code> (str, mandatory) - name of an existing workspace type</li>
-<li><code>description</code> (str, optional, default = empty) - free text description of the workspace type. Domains, synonyms and key aspects are appended to it for older versions of Content Management that have no native support for these values.</li>
+<li><code>description</code> (str or dict, optional, default = empty) - free text description of the workspace type. Either a string (assigned to <code>locale</code>) or a dictionary with language codes as keys and the descriptions as values. If the workspace type is in several ontologies, the first description per language is used. Where it is stored depends on the version of Content Management - see <a href="#where-the-ontology-is-stored">Where the ontology is stored</a>.</li>
 <li><code>synonyms</code> (list of str or dict, optional) - synonyms of the workspace type. Either a list of strings (assigned to <code>locale</code>) or a dictionary with language codes as keys and lists of strings as values.</li>
 <li><code>key_aspects</code> (list of str or dict, optional) - key aspects of the workspace type. Same format as <code>synonyms</code>.</li>
 </ul>
@@ -5147,10 +5181,60 @@ at the position where the workflows should be started (after the workspaces have
 <li><code>source_type</code> (str, mandatory) - name of the workspace type the relationship starts from. It should be listed in <code>entities</code>, as relationships are only processed for the entities of the ontology.</li>
 <li><code>target_type</code> (str, mandatory) - name of the existing workspace type the relationship points to</li>
 <li><code>direction</code> (str, optional, default = <code>child</code>) - type of the relationship. Either <code>child</code> or <code>parent</code>.</li>
-<li><code>predicates</code> (list of str or dict, optional) - phrases that describe the relationship (e.g. "has"). Each element is either a string (assigned to <code>locale</code>) or a dictionary with a language code as key and the phrase as value.</li>
+<li><code>predicates</code> (list of str or dict, optional) - phrases (verbs) that describe the relationship (e.g. "has"). Each element is one predicate: either a string (assigned to <code>locale</code>) or a dictionary with language codes as keys and the translations of the same phrase as values (e.g. <code>{ en = "has", de = "hat" }</code>). Put the translations of a phrase into one dictionary - separate elements are separate predicates. A predicate of the payload is the same as a predicate of an existing relationship if both have the same phrase (case ignored) in one language; its translations are then set from the payload.</li>
 </ul>
 </li>
 </ul>
+<h5 id="where-the-ontology-is-stored">Where the ontology is stored<a class="headerlink" href="#where-the-ontology-is-stored" title="Permanent link">&para;</a></h5>
+<p>A workspace type has two different descriptions in Content Management, which exist side by side and are independent of each other:</p>
+<ul>
+<li>the <strong>node description</strong> of the configuration node of the workspace type (the item of type "Workspace Type" in Business Administration) - the general description every item has</li>
+<li>the <strong>multilingual description of the workspace type</strong> itself (<code>wksp_descriptions</code> in the REST API for workspace types)</li>
+</ul>
+<p>The <code>ontologies</code> section writes to them as follows:</p>
+<table>
+<thead>
+<tr>
+<th>Value</th>
+<th>Content Management 26.4 and newer</th>
+<th>Content Management 26.2</th>
+<th>Older versions</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>description</code></td>
+<td>multilingual description of the workspace type, all languages</td>
+<td>node description of the configuration node, in <code>locale</code> only</td>
+<td>node description, in <code>locale</code> only</td>
+</tr>
+<tr>
+<td><code>synonyms</code></td>
+<td>synonyms of the workspace type, per language</td>
+<td>appended to the node description as <code>Synonyms: ...</code></td>
+<td>appended to the node description</td>
+</tr>
+<tr>
+<td><code>key_aspects</code></td>
+<td>key aspects of the workspace type, per language</td>
+<td>appended to the node description as <code>Key Aspects: ...</code></td>
+<td>appended to the node description</td>
+</tr>
+<tr>
+<td>domains (<code>name</code> of the ontologies)</td>
+<td>not stored in a workspace type field</td>
+<td>appended to the node description as <code>Domains: ...</code></td>
+<td>appended to the node description</td>
+</tr>
+<tr>
+<td><code>relationships</code> and <code>predicates</code></td>
+<td>relationships of the workspace type, predicates in all languages</td>
+<td>relationships of the workspace type, predicates in all languages</td>
+<td>not stored in a workspace type field</td>
+</tr>
+</tbody>
+</table>
+<p>In Content Management 26.4 and newer the node description of the configuration node is not changed. In all versions the merged ontology of all processed ontologies (including domains) is also written as the file <code>ontology.json</code> to the <code>Administration</code> folder of the Enterprise Workspace (or the Personal Workspace of the admin user). This file has a flat list of values without languages.</p>
 <div class="tabbed-set tabbed-alternate" data-tabs="34:2"><input checked="checked" id="__tabbed_34_1" name="__tabbed_34" type="radio" /><input id="__tabbed_34_2" name="__tabbed_34" type="radio" /><div class="tabbed-labels"><label for="__tabbed_34_1">Terraform / HCL</label><label for="__tabbed_34_2">YAML</label></div>
 <div class="tabbed-content">
 <div class="tabbed-block">
@@ -5167,23 +5251,27 @@ at the position where the workflows should be started (after the workspaces have
 </span><span id="__span-67-11"><a id="__codelineno-67-11" name="__codelineno-67-11" href="#__codelineno-67-11"></a><span class="w">        </span><span class="na">key_aspects</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="s2">"Contract Value", "Expiration Date"</span><span class="p">]</span>
 </span><span id="__span-67-12"><a id="__codelineno-67-12" name="__codelineno-67-12" href="#__codelineno-67-12"></a><span class="w">      </span><span class="p">},</span>
 </span><span id="__span-67-13"><a id="__codelineno-67-13" name="__codelineno-67-13" href="#__codelineno-67-13"></a><span class="w">      </span><span class="p">{</span>
-</span><span id="__span-67-14"><a id="__codelineno-67-14" name="__codelineno-67-14" href="#__codelineno-67-14"></a><span class="w">        </span><span class="na">name</span><span class="w">     </span><span class="o">=</span><span class="w"> </span><span class="s2">"Vendor"</span>
-</span><span id="__span-67-15"><a id="__codelineno-67-15" name="__codelineno-67-15" href="#__codelineno-67-15"></a><span class="w">        </span><span class="nb">synonyms</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span>
-</span><span id="__span-67-16"><a id="__codelineno-67-16" name="__codelineno-67-16" href="#__codelineno-67-16"></a><span class="w">          </span><span class="na">en</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="s2">"Supplier"</span><span class="p">]</span>
-</span><span id="__span-67-17"><a id="__codelineno-67-17" name="__codelineno-67-17" href="#__codelineno-67-17"></a><span class="w">          </span><span class="na">de</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="s2">"Lieferant"</span><span class="p">]</span>
+</span><span id="__span-67-14"><a id="__codelineno-67-14" name="__codelineno-67-14" href="#__codelineno-67-14"></a><span class="w">        </span><span class="na">name</span><span class="w">        </span><span class="o">=</span><span class="w"> </span><span class="s2">"Vendor"</span>
+</span><span id="__span-67-15"><a id="__codelineno-67-15" name="__codelineno-67-15" href="#__codelineno-67-15"></a><span class="w">        </span><span class="nb">description</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span>
+</span><span id="__span-67-16"><a id="__codelineno-67-16" name="__codelineno-67-16" href="#__codelineno-67-16"></a><span class="w">          </span><span class="na">en</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"A company that supplies goods or services"</span>
+</span><span id="__span-67-17"><a id="__codelineno-67-17" name="__codelineno-67-17" href="#__codelineno-67-17"></a><span class="w">          </span><span class="na">de</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"Ein Unternehmen, das Waren oder Dienstleistungen liefert"</span>
 </span><span id="__span-67-18"><a id="__codelineno-67-18" name="__codelineno-67-18" href="#__codelineno-67-18"></a><span class="w">        </span><span class="p">}</span>
-</span><span id="__span-67-19"><a id="__codelineno-67-19" name="__codelineno-67-19" href="#__codelineno-67-19"></a><span class="w">      </span><span class="p">}</span>
-</span><span id="__span-67-20"><a id="__codelineno-67-20" name="__codelineno-67-20" href="#__codelineno-67-20"></a><span class="w">    </span><span class="p">]</span>
-</span><span id="__span-67-21"><a id="__codelineno-67-21" name="__codelineno-67-21" href="#__codelineno-67-21"></a><span class="w">    </span><span class="na">relationships</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span>
-</span><span id="__span-67-22"><a id="__codelineno-67-22" name="__codelineno-67-22" href="#__codelineno-67-22"></a><span class="w">      </span><span class="p">{</span>
-</span><span id="__span-67-23"><a id="__codelineno-67-23" name="__codelineno-67-23" href="#__codelineno-67-23"></a><span class="w">        </span><span class="na">source_type</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"Contract"</span>
-</span><span id="__span-67-24"><a id="__codelineno-67-24" name="__codelineno-67-24" href="#__codelineno-67-24"></a><span class="w">        </span><span class="na">target_type</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"Vendor"</span>
-</span><span id="__span-67-25"><a id="__codelineno-67-25" name="__codelineno-67-25" href="#__codelineno-67-25"></a><span class="w">        </span><span class="na">direction</span><span class="w">   </span><span class="o">=</span><span class="w"> </span><span class="s2">"child"</span>
-</span><span id="__span-67-26"><a id="__codelineno-67-26" name="__codelineno-67-26" href="#__codelineno-67-26"></a><span class="w">        </span><span class="na">predicates</span><span class="w">  </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="s2">"is signed with", { de = "wird abgeschlossen mit"</span><span class="w"> </span><span class="p">}]</span>
-</span><span id="__span-67-27"><a id="__codelineno-67-27" name="__codelineno-67-27" href="#__codelineno-67-27"></a><span class="w">      </span><span class="p">}</span>
-</span><span id="__span-67-28"><a id="__codelineno-67-28" name="__codelineno-67-28" href="#__codelineno-67-28"></a><span class="w">    </span><span class="p">]</span>
-</span><span id="__span-67-29"><a id="__codelineno-67-29" name="__codelineno-67-29" href="#__codelineno-67-29"></a><span class="w">  </span><span class="p">}</span>
-</span><span id="__span-67-30"><a id="__codelineno-67-30" name="__codelineno-67-30" href="#__codelineno-67-30"></a><span class="p">]</span>
+</span><span id="__span-67-19"><a id="__codelineno-67-19" name="__codelineno-67-19" href="#__codelineno-67-19"></a><span class="w">        </span><span class="nb">synonyms</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span>
+</span><span id="__span-67-20"><a id="__codelineno-67-20" name="__codelineno-67-20" href="#__codelineno-67-20"></a><span class="w">          </span><span class="na">en</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="s2">"Supplier"</span><span class="p">]</span>
+</span><span id="__span-67-21"><a id="__codelineno-67-21" name="__codelineno-67-21" href="#__codelineno-67-21"></a><span class="w">          </span><span class="na">de</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="s2">"Lieferant"</span><span class="p">]</span>
+</span><span id="__span-67-22"><a id="__codelineno-67-22" name="__codelineno-67-22" href="#__codelineno-67-22"></a><span class="w">        </span><span class="p">}</span>
+</span><span id="__span-67-23"><a id="__codelineno-67-23" name="__codelineno-67-23" href="#__codelineno-67-23"></a><span class="w">      </span><span class="p">}</span>
+</span><span id="__span-67-24"><a id="__codelineno-67-24" name="__codelineno-67-24" href="#__codelineno-67-24"></a><span class="w">    </span><span class="p">]</span>
+</span><span id="__span-67-25"><a id="__codelineno-67-25" name="__codelineno-67-25" href="#__codelineno-67-25"></a><span class="w">    </span><span class="na">relationships</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span>
+</span><span id="__span-67-26"><a id="__codelineno-67-26" name="__codelineno-67-26" href="#__codelineno-67-26"></a><span class="w">      </span><span class="p">{</span>
+</span><span id="__span-67-27"><a id="__codelineno-67-27" name="__codelineno-67-27" href="#__codelineno-67-27"></a><span class="w">        </span><span class="na">source_type</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"Contract"</span>
+</span><span id="__span-67-28"><a id="__codelineno-67-28" name="__codelineno-67-28" href="#__codelineno-67-28"></a><span class="w">        </span><span class="na">target_type</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"Vendor"</span>
+</span><span id="__span-67-29"><a id="__codelineno-67-29" name="__codelineno-67-29" href="#__codelineno-67-29"></a><span class="w">        </span><span class="na">direction</span><span class="w">   </span><span class="o">=</span><span class="w"> </span><span class="s2">"child"</span>
+</span><span id="__span-67-30"><a id="__codelineno-67-30" name="__codelineno-67-30" href="#__codelineno-67-30"></a><span class="w">        </span><span class="na">predicates</span><span class="w">  </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="s2">"is managed by", { en = "is signed with", de = "wird abgeschlossen mit"</span><span class="w"> </span><span class="p">}]</span>
+</span><span id="__span-67-31"><a id="__codelineno-67-31" name="__codelineno-67-31" href="#__codelineno-67-31"></a><span class="w">      </span><span class="p">}</span>
+</span><span id="__span-67-32"><a id="__codelineno-67-32" name="__codelineno-67-32" href="#__codelineno-67-32"></a><span class="w">    </span><span class="p">]</span>
+</span><span id="__span-67-33"><a id="__codelineno-67-33" name="__codelineno-67-33" href="#__codelineno-67-33"></a><span class="w">  </span><span class="p">}</span>
+</span><span id="__span-67-34"><a id="__codelineno-67-34" name="__codelineno-67-34" href="#__codelineno-67-34"></a><span class="p">]</span>
 </span></code></pre></div>
 </div>
 <div class="tabbed-block">
@@ -5200,18 +5288,22 @@ at the position where the workflows should be started (after the workspaces have
 </span><span id="__span-68-11"><a id="__codelineno-68-11" name="__codelineno-68-11" href="#__codelineno-68-11"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Contract Value</span>
 </span><span id="__span-68-12"><a id="__codelineno-68-12" name="__codelineno-68-12" href="#__codelineno-68-12"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Expiration Date</span>
 </span><span id="__span-68-13"><a id="__codelineno-68-13" name="__codelineno-68-13" href="#__codelineno-68-13"></a><span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Vendor</span>
-</span><span id="__span-68-14"><a id="__codelineno-68-14" name="__codelineno-68-14" href="#__codelineno-68-14"></a><span class="w">    </span><span class="nt">synonyms</span><span class="p">:</span>
-</span><span id="__span-68-15"><a id="__codelineno-68-15" name="__codelineno-68-15" href="#__codelineno-68-15"></a><span class="w">      </span><span class="nt">en</span><span class="p">:</span>
-</span><span id="__span-68-16"><a id="__codelineno-68-16" name="__codelineno-68-16" href="#__codelineno-68-16"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Supplier</span>
-</span><span id="__span-68-17"><a id="__codelineno-68-17" name="__codelineno-68-17" href="#__codelineno-68-17"></a><span class="w">      </span><span class="nt">de</span><span class="p">:</span>
-</span><span id="__span-68-18"><a id="__codelineno-68-18" name="__codelineno-68-18" href="#__codelineno-68-18"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Lieferant</span>
-</span><span id="__span-68-19"><a id="__codelineno-68-19" name="__codelineno-68-19" href="#__codelineno-68-19"></a><span class="w">  </span><span class="nt">relationships</span><span class="p">:</span>
-</span><span id="__span-68-20"><a id="__codelineno-68-20" name="__codelineno-68-20" href="#__codelineno-68-20"></a><span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">source_type</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Contract</span>
-</span><span id="__span-68-21"><a id="__codelineno-68-21" name="__codelineno-68-21" href="#__codelineno-68-21"></a><span class="w">    </span><span class="nt">target_type</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Vendor</span>
-</span><span id="__span-68-22"><a id="__codelineno-68-22" name="__codelineno-68-22" href="#__codelineno-68-22"></a><span class="w">    </span><span class="nt">direction</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">child</span>
-</span><span id="__span-68-23"><a id="__codelineno-68-23" name="__codelineno-68-23" href="#__codelineno-68-23"></a><span class="w">    </span><span class="nt">predicates</span><span class="p">:</span>
-</span><span id="__span-68-24"><a id="__codelineno-68-24" name="__codelineno-68-24" href="#__codelineno-68-24"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">is signed with</span>
-</span><span id="__span-68-25"><a id="__codelineno-68-25" name="__codelineno-68-25" href="#__codelineno-68-25"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">de</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">wird abgeschlossen mit</span>
+</span><span id="__span-68-14"><a id="__codelineno-68-14" name="__codelineno-68-14" href="#__codelineno-68-14"></a><span class="w">    </span><span class="nt">description</span><span class="p">:</span>
+</span><span id="__span-68-15"><a id="__codelineno-68-15" name="__codelineno-68-15" href="#__codelineno-68-15"></a><span class="w">      </span><span class="nt">en</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">A company that supplies goods or services</span>
+</span><span id="__span-68-16"><a id="__codelineno-68-16" name="__codelineno-68-16" href="#__codelineno-68-16"></a><span class="w">      </span><span class="nt">de</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Ein Unternehmen, das Waren oder Dienstleistungen liefert</span>
+</span><span id="__span-68-17"><a id="__codelineno-68-17" name="__codelineno-68-17" href="#__codelineno-68-17"></a><span class="w">    </span><span class="nt">synonyms</span><span class="p">:</span>
+</span><span id="__span-68-18"><a id="__codelineno-68-18" name="__codelineno-68-18" href="#__codelineno-68-18"></a><span class="w">      </span><span class="nt">en</span><span class="p">:</span>
+</span><span id="__span-68-19"><a id="__codelineno-68-19" name="__codelineno-68-19" href="#__codelineno-68-19"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Supplier</span>
+</span><span id="__span-68-20"><a id="__codelineno-68-20" name="__codelineno-68-20" href="#__codelineno-68-20"></a><span class="w">      </span><span class="nt">de</span><span class="p">:</span>
+</span><span id="__span-68-21"><a id="__codelineno-68-21" name="__codelineno-68-21" href="#__codelineno-68-21"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Lieferant</span>
+</span><span id="__span-68-22"><a id="__codelineno-68-22" name="__codelineno-68-22" href="#__codelineno-68-22"></a><span class="w">  </span><span class="nt">relationships</span><span class="p">:</span>
+</span><span id="__span-68-23"><a id="__codelineno-68-23" name="__codelineno-68-23" href="#__codelineno-68-23"></a><span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">source_type</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Contract</span>
+</span><span id="__span-68-24"><a id="__codelineno-68-24" name="__codelineno-68-24" href="#__codelineno-68-24"></a><span class="w">    </span><span class="nt">target_type</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Vendor</span>
+</span><span id="__span-68-25"><a id="__codelineno-68-25" name="__codelineno-68-25" href="#__codelineno-68-25"></a><span class="w">    </span><span class="nt">direction</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">child</span>
+</span><span id="__span-68-26"><a id="__codelineno-68-26" name="__codelineno-68-26" href="#__codelineno-68-26"></a><span class="w">    </span><span class="nt">predicates</span><span class="p">:</span>
+</span><span id="__span-68-27"><a id="__codelineno-68-27" name="__codelineno-68-27" href="#__codelineno-68-27"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">is managed by</span>
+</span><span id="__span-68-28"><a id="__codelineno-68-28" name="__codelineno-68-28" href="#__codelineno-68-28"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">en</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">is signed with</span>
+</span><span id="__span-68-29"><a id="__codelineno-68-29" name="__codelineno-68-29" href="#__codelineno-68-29"></a><span class="w">      </span><span class="nt">de</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">wird abgeschlossen mit</span>
 </span></code></pre></div>
 </div>
 </div>

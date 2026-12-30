@@ -21022,8 +21022,7 @@ or None if the server info cannot be retrieved.</p>
 
         <p>Get the metadata languages of the Content Server system as 2-letter ISO 639-1 codes.</p>
 <p>Derives the languages from the server's <code>metadata_languages</code> list, e.g.
-<code>[{'default': False, 'display_name': 'Deutsch', 'language_code': 'de'},
-{'default': True, 'display_name': 'English', 'language_code': 'en'}, ...]</code> → <code>['de', 'en', ...]</code>.
+<code>[{'default': False, 'display_name': 'Deutsch', 'language_code': 'de'}, {'default': True, 'display_name': 'English', 'language_code': 'en'}, ...]</code> → <code>['de', 'en', ...]</code>.
 These are the languages a user can select as metadata language (see set_user_metadata_language())
 and the languages of multilingual metadata like 'name_multilingual' (see the section
 "Multilingual metadata" in the module documentation). The default one is delivered by
@@ -40596,7 +40595,7 @@ Node information or None if no node with this nickname is found.</p>
 - replace "/" with "<em>"
 - replace "&amp;" with "</em>"
 - replace " " with "<em>"
-- replace "</em>__" with "_"</p>
+- replace "</em>_<em>" with "</em>"</p>
 
 
 <p><span class="doc-section-title">Parameters:</span></p>

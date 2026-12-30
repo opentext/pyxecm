@@ -1518,12 +1518,12 @@ changes.</p>
 * Response models (e.g. SuccessFactorsUserResponseModel) - typed results of the read methods.
 * SuccessFactorsUserModel - the field definitions that validate the changes of SuccessFactors.update_user().</p>
 <p>Class hierarchy - the subclasses mostly declare fields, the behavior comes from the base classes:</p>
-<div class="language-text highlight"><pre><span></span><code>SuccessFactorsResponseModel       parse OData entities, keep unmodelled fields, str() = compact JSON
-└── *ResponseModel                results of SuccessFactors.get_*() / iter_*()
-SuccessFactorsQueryModel          to_params() = $filter, $select and $top of a list request
-└── *QueryModel                   criteria of SuccessFactors.get_*s() / iter_*s()
-SuccessFactorsUserModel           to_successfactors_update() = the body of a user update (MERGE)
-</code></pre></div>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>SuccessFactorsResponseModel       parse OData entities, keep unmodelled fields, str() = compact JSON
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>└── *ResponseModel                results of SuccessFactors.get_*() / iter_*()
+</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>SuccessFactorsQueryModel          to_params() = $filter, $select and $top of a list request
+</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>└── *QueryModel                   criteria of SuccessFactors.get_*s() / iter_*s()
+</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>SuccessFactorsUserModel           to_successfactors_update() = the body of a user update (MERGE)
+</span></code></pre></div>
 <p>SuccessFactors entities are open-ended: every tenant has its own custom fields, and $select decides what comes
 back. The response models therefore type the standard properties and keep every other property as it is
 (pydantic "extra" fields, see SuccessFactorsResponseModel.get_field()). OData dates ("/Date(1388534400000)/")

@@ -1916,13 +1916,13 @@ foundation they are built on - see <a href="../m365/#typed-results-and-queries">
 * Create models (e.g. M365UserModel) - validated input of M365.add_user() / add_group(), converted into the
   request body with to_graph().</p>
 <p>Class hierarchy - the subclasses mostly declare fields, the behavior comes from the base classes:</p>
-<div class="language-text highlight"><pre><span></span><code>M365ResponseModel                 parse Graph entities, keep unmodelled properties, str() = compact JSON
-└── *ResponseModel                results of M365.get_*() / iter_*() / add_*()
-M365QueryModel                    to_odata() = $filter / $select / $orderby / $expand / $search
-└── *QueryModel                   criteria of M365.get_*s() / iter_*s()
-M365CreateModel                   validated input, to_graph() = request body
-└── *Model                        data of M365.add_user() / add_group()
-</code></pre></div>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>M365ResponseModel                 parse Graph entities, keep unmodelled properties, str() = compact JSON
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>└── *ResponseModel                results of M365.get_*() / iter_*() / add_*()
+</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>M365QueryModel                    to_odata() = $filter / $select / $orderby / $expand / $search
+</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>└── *QueryModel                   criteria of M365.get_*s() / iter_*s()
+</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>M365CreateModel                   validated input, to_graph() = request body
+</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>└── *Model                        data of M365.add_user() / add_group()
+</span></code></pre></div>
 <p>Graph property names are camel case ("userPrincipalName"); the attributes of the models are the snake case
 names ("user_principal_name"). Both can be used to initialize the models; serialization uses the Graph names.
 Properties that are not modelled are kept as they are (M365ResponseModel.get_field()).</p>

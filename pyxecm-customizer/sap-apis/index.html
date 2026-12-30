@@ -1626,8 +1626,7 @@ live system - it reports exactly which of the steps below is still missing per s
 </ol>
 <p>Troubleshooting: <code>/IWFND/ERROR_LOG</code>, <code>SU53</code>, and the system log (<code>SM21</code>).</p>
 <h3 id="no-system-alias-found-for-service-iwfndcm_cos064-http-500">"No System Alias found for Service" (<code>/IWFND/CM_COS/064</code>, HTTP 500)<a class="headerlink" href="#no-system-alias-found-for-service-iwfndcm_cos064-http-500" title="Permanent link">&para;</a></h3>
-<p><code>SAP.check_odata_apis()</code> reports <code>state=error</code> with a message like <code>[/IWFND/CM_COS/064]
-No System Alias found for Service '&lt;technical name&gt;' and user '&lt;user&gt;'</code> when a service
+<p><code>SAP.check_odata_apis()</code> reports <code>state=error</code> with a message like <code>[/IWFND/CM_COS/064] No System Alias found for Service '&lt;technical name&gt;' and user '&lt;user&gt;'</code> when a service
 has been registered in <code>/IWFND/MAINT_SERVICE</code> but has no backend system alias assigned to
 it - a step further than "not activated" (403), but still unusable. This typically happens
 when the service was added through a route other than the normal "Add Service" wizard in

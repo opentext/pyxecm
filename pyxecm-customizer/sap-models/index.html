@@ -5600,6 +5600,122 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#pyxecm_customizer.sap_models.SAPBWQueryModel" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;SAPBWQueryModel
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#pyxecm_customizer.sap_models.SAPBWRowModel" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;SAPBWRowModel
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#pyxecm_customizer.sap_models.SAPBWResultModel" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;SAPBWResultModel
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#pyxecm_customizer.sap_models.SAPBWCharacteristicModel" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;SAPBWCharacteristicModel
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#pyxecm_customizer.sap_models.SAPBWKeyFigureModel" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;SAPBWKeyFigureModel
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#pyxecm_customizer.sap_models.SAPBWKeyFigureStructureModel" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;SAPBWKeyFigureStructureModel
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#pyxecm_customizer.sap_models.SAPBWVariableModel" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;SAPBWVariableModel
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;SAPBWQueryMetadataModel
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label=" SAPBWQueryMetadataModel">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-method"></code>&nbsp;from_cube
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-method"></code>&nbsp;problems
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#pyxecm_customizer.sap_models.parse_odata_datetime" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -5845,16 +5961,16 @@
 * Response models (e.g. SAPMaintenanceOrderResponseModel) - typed results of read requests.
 * Query models (e.g. SAPMaintenanceOrderQueryModel) - search criteria of the list methods.</p>
 <p>Class hierarchy - the subclasses mostly declare fields, the behavior comes from the base classes:</p>
-<div class="language-text highlight"><pre><span></span><code>SAPODataModel                     parse SAP responses, str() = compact JSON
-├── *ResponseModel                results of SAP.get_*() / iter_*()
-└── SAPODataCreateModel           to_odata() / to_odata_update()
-    ├── *Model                    data of SAP.create_*(), changes of SAP.update_*()
-    ├── SAPPurchasingItemModel    common fields of purchasing document items
-    ├── SAPSourcingItemModel      common fields of RFQ and quotation items
-    └── SAPSourcingDocumentModel  common fields of RFQ and quotation headers
-SAPODataQueryModel                to_odata() = $filter / $orderby / $expand
-└── *QueryModel                   search criteria of SAP.get_*s() / iter_*s()
-</code></pre></div>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>SAPODataModel                     parse SAP responses, str() = compact JSON
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>├── *ResponseModel                results of SAP.get_*() / iter_*()
+</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>└── SAPODataCreateModel           to_odata() / to_odata_update()
+</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>    ├── *Model                    data of SAP.create_*(), changes of SAP.update_*()
+</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>    ├── SAPPurchasingItemModel    common fields of purchasing document items
+</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>    ├── SAPSourcingItemModel      common fields of RFQ and quotation items
+</span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>    └── SAPSourcingDocumentModel  common fields of RFQ and quotation headers
+</span><span id="__span-0-8"><a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>SAPODataQueryModel                to_odata() = $filter / $orderby / $expand
+</span><span id="__span-0-9"><a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>└── *QueryModel                   search criteria of SAP.get_*s() / iter_*s()
+</span></code></pre></div>
 <p>A comment above each subclass names what it inherits and which SAP methods use it.</p>
 <p>The Python attribute names of the models are snake case, the aliases are the OData
 property names of the SAP APIs. Both can be used to initialize the models.</p>
@@ -8079,6 +8195,70 @@ property names of the SAP APIs. Both can be used to initialize the models.</p>
             <td>
               <div class="doc-md-description">
                 <p>Search criteria for SAP G/L accounts of a chart of accounts (API_GLACCOUNTINCHARTOFACCOUNTS_SRV).</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td><code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;SAPBWQueryModel&lt;/span&gt; (&lt;code&gt;pyxecm_customizer.sap_models.SAPBWQueryModel&lt;/code&gt;)" href="#pyxecm_customizer.sap_models.SAPBWQueryModel">SAPBWQueryModel</a></code></td>
+            <td>
+              <div class="doc-md-description">
+                <p>What to read from an SAP BW query (InA): the characteristics on the rows, filters and key figures.</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td><code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;SAPBWRowModel&lt;/span&gt; (&lt;code&gt;pyxecm_customizer.sap_models.SAPBWRowModel&lt;/code&gt;)" href="#pyxecm_customizer.sap_models.SAPBWRowModel">SAPBWRowModel</a></code></td>
+            <td>
+              <div class="doc-md-description">
+                <p>One data row of a BW result set (total rows are left out).</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td><code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;SAPBWResultModel&lt;/span&gt; (&lt;code&gt;pyxecm_customizer.sap_models.SAPBWResultModel&lt;/code&gt;)" href="#pyxecm_customizer.sap_models.SAPBWResultModel">SAPBWResultModel</a></code></td>
+            <td>
+              <div class="doc-md-description">
+                <p>The data rows of a BW query (an InA result set).</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td><code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;SAPBWCharacteristicModel&lt;/span&gt; (&lt;code&gt;pyxecm_customizer.sap_models.SAPBWCharacteristicModel&lt;/code&gt;)" href="#pyxecm_customizer.sap_models.SAPBWCharacteristicModel">SAPBWCharacteristicModel</a></code></td>
+            <td>
+              <div class="doc-md-description">
+                <p>A characteristic (dimension) of a BW query, with the attributes it can return.</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td><code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;SAPBWKeyFigureModel&lt;/span&gt; (&lt;code&gt;pyxecm_customizer.sap_models.SAPBWKeyFigureModel&lt;/code&gt;)" href="#pyxecm_customizer.sap_models.SAPBWKeyFigureModel">SAPBWKeyFigureModel</a></code></td>
+            <td>
+              <div class="doc-md-description">
+                <p>A key figure of a BW query (a member of its key figure structure).</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td><code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;SAPBWKeyFigureStructureModel&lt;/span&gt; (&lt;code&gt;pyxecm_customizer.sap_models.SAPBWKeyFigureStructureModel&lt;/code&gt;)" href="#pyxecm_customizer.sap_models.SAPBWKeyFigureStructureModel">SAPBWKeyFigureStructureModel</a></code></td>
+            <td>
+              <div class="doc-md-description">
+                <p>The key figure structure of a BW query and its key figures.</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td><code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;SAPBWVariableModel&lt;/span&gt; (&lt;code&gt;pyxecm_customizer.sap_models.SAPBWVariableModel&lt;/code&gt;)" href="#pyxecm_customizer.sap_models.SAPBWVariableModel">SAPBWVariableModel</a></code></td>
+            <td>
+              <div class="doc-md-description">
+                <p>A variable of a BW query. pyxecm submits the variables empty: exit variables are filled by BW.</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td><code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;SAPBWQueryMetadataModel&lt;/span&gt; (&lt;code&gt;pyxecm_customizer.sap_models.SAPBWQueryMetadataModel&lt;/code&gt;)" href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel">SAPBWQueryMetadataModel</a></code></td>
+            <td>
+              <div class="doc-md-description">
+                <p>What a BW query offers: its characteristics with their attributes, key figures and variables.</p>
               </div>
             </td>
           </tr>
@@ -33156,6 +33336,851 @@ The conditions of the fields and on the first and last name.</p>
 
 
 
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h3 id="pyxecm_customizer.sap_models.SAPBWQueryModel" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code>            <span class="doc doc-object-name doc-class-name">SAPBWQueryModel</span>
+
+
+<a href="#pyxecm_customizer.sap_models.SAPBWQueryModel" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+            <p class="doc doc-class-bases">
+              Bases: <code><span title="pydantic.BaseModel">BaseModel</span></code></p>
+
+
+
+        <p>What to read from an SAP BW query (InA): the characteristics on the rows, filters and key figures.</p>
+<p>The names come from the query's metadata (SAP.get_bw_query_metadata()); SAP.get_bw_query_rows() checks them against it
+and refuses unknown names with the valid ones.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h3 id="pyxecm_customizer.sap_models.SAPBWRowModel" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code>            <span class="doc doc-object-name doc-class-name">SAPBWRowModel</span>
+
+
+<a href="#pyxecm_customizer.sap_models.SAPBWRowModel" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+            <p class="doc doc-class-bases">
+              Bases: <code><span title="pydantic.BaseModel">BaseModel</span></code></p>
+
+
+
+        <p>One data row of a BW result set (total rows are left out).</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h3 id="pyxecm_customizer.sap_models.SAPBWResultModel" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code>            <span class="doc doc-object-name doc-class-name">SAPBWResultModel</span>
+
+
+<a href="#pyxecm_customizer.sap_models.SAPBWResultModel" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+            <p class="doc doc-class-bases">
+              Bases: <code><span title="pydantic.BaseModel">BaseModel</span></code></p>
+
+
+
+        <p>The data rows of a BW query (an InA result set).</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h3 id="pyxecm_customizer.sap_models.SAPBWCharacteristicModel" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code>            <span class="doc doc-object-name doc-class-name">SAPBWCharacteristicModel</span>
+
+
+<a href="#pyxecm_customizer.sap_models.SAPBWCharacteristicModel" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+            <p class="doc doc-class-bases">
+              Bases: <code><span title="pydantic.BaseModel">BaseModel</span></code></p>
+
+
+
+        <p>A characteristic (dimension) of a BW query, with the attributes it can return.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h3 id="pyxecm_customizer.sap_models.SAPBWKeyFigureModel" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code>            <span class="doc doc-object-name doc-class-name">SAPBWKeyFigureModel</span>
+
+
+<a href="#pyxecm_customizer.sap_models.SAPBWKeyFigureModel" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+            <p class="doc doc-class-bases">
+              Bases: <code><span title="pydantic.BaseModel">BaseModel</span></code></p>
+
+
+
+        <p>A key figure of a BW query (a member of its key figure structure).</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h3 id="pyxecm_customizer.sap_models.SAPBWKeyFigureStructureModel" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code>            <span class="doc doc-object-name doc-class-name">SAPBWKeyFigureStructureModel</span>
+
+
+<a href="#pyxecm_customizer.sap_models.SAPBWKeyFigureStructureModel" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+            <p class="doc doc-class-bases">
+              Bases: <code><span title="pydantic.BaseModel">BaseModel</span></code></p>
+
+
+
+        <p>The key figure structure of a BW query and its key figures.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h3 id="pyxecm_customizer.sap_models.SAPBWVariableModel" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code>            <span class="doc doc-object-name doc-class-name">SAPBWVariableModel</span>
+
+
+<a href="#pyxecm_customizer.sap_models.SAPBWVariableModel" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+            <p class="doc doc-class-bases">
+              Bases: <code><span title="pydantic.BaseModel">BaseModel</span></code></p>
+
+
+
+        <p>A variable of a BW query. pyxecm submits the variables empty: exit variables are filled by BW.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h3 id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code>            <span class="doc doc-object-name doc-class-name">SAPBWQueryMetadataModel</span>
+
+
+<a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+            <p class="doc doc-class-bases">
+              Bases: <code><span title="pydantic.BaseModel">BaseModel</span></code></p>
+
+
+
+        <p>What a BW query offers: its characteristics with their attributes, key figures and variables.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+<p><span class="doc-section-title">Methods:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+            <tr class="doc-section-item">
+              <td><code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;from_cube&lt;/span&gt;
+
+
+  &lt;span class=&quot;doc doc-labels&quot;&gt;
+      &lt;small class=&quot;doc doc-label doc-label-classmethod&quot;&gt;&lt;code&gt;classmethod&lt;/code&gt;&lt;/small&gt;
+  &lt;/span&gt; (&lt;code&gt;pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube&lt;/code&gt;)" href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube">from_cube</a></code></td>
+              <td>
+                <div class="doc-md-description">
+                  <p>Build the metadata from the "Cube" of an InA metadata response (SAP.open_bw_query()).</p>
+                </div>
+              </td>
+            </tr>
+            <tr class="doc-section-item">
+              <td><code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;problems&lt;/span&gt; (&lt;code&gt;pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems&lt;/code&gt;)" href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems">problems</a></code></td>
+              <td>
+                <div class="doc-md-description">
+                  <p>Check a request against the query's names.</p>
+                </div>
+              </td>
+            </tr>
+      </tbody>
+    </table>
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-object doc-function">
+
+
+<h4 id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code>            <span class="doc doc-object-name doc-function-name">from_cube</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-classmethod"><code>classmethod</code></small>
+  </span>
+
+<a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube" class="headerlink" title="Permanent link">&para;</a></h4>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">from_cube</span><span class="p">(</span><span class="n">query</span><span class="p">:</span> <span class="n"><span title="str">str</span></span><span class="p">,</span> <span class="n">cube</span><span class="p">:</span> <span class="n"><span title="dict">dict</span></span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><span title="typing.Self">Self</span></span>
+</span></code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Build the metadata from the "Cube" of an InA metadata response (SAP.open_bw_query()).</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>query</code>
+            </td>
+            <td>
+                  <code><span title="str">str</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The technical name of the BW query.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>cube</code>
+            </td>
+            <td>
+                  <code><span title="dict">dict</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The query's metadata as BW returns it.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+<th>Name</th>          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+<td><code>SAPBWQueryMetadataModel</code></td>            <td>
+                  <code><span title="typing.Self">Self</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The characteristics, key figure structures and variables.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+            <details class="mkdocstrings-source">
+              <summary>Source code in <code>packages/pyxecm/src/pyxecm_customizer/sap_models.py</code></summary>
+              <div class="language-python highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19734">19734</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19735">19735</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19736">19736</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19737">19737</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19738">19738</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19739">19739</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19740">19740</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19741">19741</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19742">19742</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19743">19743</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19744">19744</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19745">19745</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19746">19746</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19747">19747</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19748">19748</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19749">19749</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19750">19750</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19751">19751</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19752">19752</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19753">19753</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19754">19754</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19755">19755</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19756">19756</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19757">19757</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19758">19758</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19759">19759</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19760">19760</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19761">19761</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19762">19762</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19763">19763</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19764">19764</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19765">19765</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19766">19766</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19767">19767</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19768">19768</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19769">19769</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19770">19770</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19771">19771</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19772">19772</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19773">19773</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19774">19774</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19775">19775</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19776">19776</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19777">19777</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19778">19778</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19779">19779</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19780">19780</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19781">19781</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19782">19782</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19783">19783</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19784">19784</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19785">19785</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19786">19786</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19787">19787</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19788">19788</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19789">19789</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19790">19790</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19791">19791</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19792">19792</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19793">19793</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19794">19794</a></span></pre></div></td><td class="code"><div><pre><span></span><code><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__span-0-19734"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19734" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19734"></a><span class="nd">@classmethod</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__span-0-19735"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19735" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19735"></a><span class="k">def</span><span class="w"> </span><span class="nf">from_cube</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">query</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">cube</span><span class="p">:</span> <span class="nb">dict</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Self</span><span class="p">:</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__span-0-19736"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19736" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19736"></a><span class="w">    </span><span class="sd">"""Build the metadata from the "Cube" of an InA metadata response (SAP.open_bw_query()).</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__span-0-19737"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19737" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19737"></a>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__span-0-19738"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19738" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19738"></a><span class="sd">    Args:</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__span-0-19739"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19739" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19739"></a><span class="sd">        query (str):</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__span-0-19740"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19740" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19740"></a><span class="sd">            The technical name of the BW query.</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__span-0-19741"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19741" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19741"></a><span class="sd">        cube (dict):</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__span-0-19742"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19742" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19742"></a><span class="sd">            The query's metadata as BW returns it.</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__span-0-19743"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19743" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19743"></a>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__span-0-19744"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19744" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19744"></a><span class="sd">    Returns:</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__span-0-19745"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19745" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19745"></a><span class="sd">        SAPBWQueryMetadataModel:</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__span-0-19746"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19746" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19746"></a><span class="sd">            The characteristics, key figure structures and variables.</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__span-0-19747"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19747" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19747"></a>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__span-0-19748"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19748" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19748"></a><span class="sd">    """</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__span-0-19749"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19749" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19749"></a>    <span class="n">characteristics</span><span class="p">,</span> <span class="n">structures</span> <span class="o">=</span> <span class="p">[],</span> <span class="p">[]</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__span-0-19750"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19750" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19750"></a>    <span class="k">for</span> <span class="n">dimension</span> <span class="ow">in</span> <span class="n">cube</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"Dimensions"</span><span class="p">)</span> <span class="ow">or</span> <span class="p">[]:</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__span-0-19751"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19751" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19751"></a>        <span class="n">name</span> <span class="o">=</span> <span class="n">dimension</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"Name"</span><span class="p">)</span> <span class="ow">or</span> <span class="s2">""</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__span-0-19752"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19752" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19752"></a>        <span class="n">prefix</span> <span class="o">=</span> <span class="n">name</span> <span class="o">+</span> <span class="s2">"."</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__span-0-19753"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19753" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19753"></a>        <span class="k">if</span> <span class="n">dimension</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"DimensionType"</span><span class="p">)</span> <span class="o">==</span> <span class="mi">2</span><span class="p">:</span>  <span class="c1"># the key figure structure: its members are the key figures</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__span-0-19754"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19754" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19754"></a>            <span class="n">key_figures</span> <span class="o">=</span> <span class="p">[</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__span-0-19755"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19755" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19755"></a>                <span class="n">SAPBWKeyFigureModel</span><span class="p">(</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__span-0-19756"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19756" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19756"></a>                    <span class="n">key</span><span class="o">=</span><span class="nb">str</span><span class="p">(</span><span class="n">member</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">prefix</span> <span class="o">+</span> <span class="s2">"KEY"</span><span class="p">)</span> <span class="ow">or</span> <span class="n">member</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"Name"</span><span class="p">)</span> <span class="ow">or</span> <span class="s2">""</span><span class="p">),</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__span-0-19757"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19757" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19757"></a>                    <span class="n">text</span><span class="o">=</span><span class="n">member</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">prefix</span> <span class="o">+</span> <span class="s2">"LONG_TEXT"</span><span class="p">)</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__span-0-19758"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19758" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19758"></a>                    <span class="ow">or</span> <span class="n">member</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">prefix</span> <span class="o">+</span> <span class="s2">"MEDIUM_TEXT"</span><span class="p">)</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__span-0-19759"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19759" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19759"></a>                    <span class="ow">or</span> <span class="n">member</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"Description"</span><span class="p">),</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__span-0-19760"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19760" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19760"></a>                <span class="p">)</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__span-0-19761"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19761" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19761"></a>                <span class="k">for</span> <span class="n">member</span> <span class="ow">in</span> <span class="n">dimension</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"Members"</span><span class="p">)</span> <span class="ow">or</span> <span class="p">[]</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__span-0-19762"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19762" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19762"></a>                <span class="k">if</span> <span class="n">member</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">prefix</span> <span class="o">+</span> <span class="s2">"KEY"</span><span class="p">)</span> <span class="ow">or</span> <span class="n">member</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"Name"</span><span class="p">)</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__span-0-19763"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19763" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19763"></a>            <span class="p">]</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__span-0-19764"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19764" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19764"></a>            <span class="n">structures</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__span-0-19765"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19765" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19765"></a>                <span class="n">SAPBWKeyFigureStructureModel</span><span class="p">(</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__span-0-19766"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19766" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19766"></a>                    <span class="n">name</span><span class="o">=</span><span class="n">name</span><span class="p">,</span> <span class="n">description</span><span class="o">=</span><span class="n">dimension</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"Description"</span><span class="p">),</span> <span class="n">key_figures</span><span class="o">=</span><span class="n">key_figures</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__span-0-19767"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19767" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19767"></a>                <span class="p">)</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__span-0-19768"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19768" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19768"></a>            <span class="p">)</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__span-0-19769"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19769" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19769"></a>            <span class="k">continue</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__span-0-19770"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19770" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19770"></a>        <span class="n">characteristics</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__span-0-19771"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19771" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19771"></a>            <span class="n">SAPBWCharacteristicModel</span><span class="p">(</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__span-0-19772"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19772" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19772"></a>                <span class="n">name</span><span class="o">=</span><span class="n">name</span><span class="p">,</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__span-0-19773"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19773" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19773"></a>                <span class="n">description</span><span class="o">=</span><span class="n">dimension</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"Description"</span><span class="p">),</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__span-0-19774"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19774" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19774"></a>                <span class="n">dimension_type</span><span class="o">=</span><span class="n">dimension</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"DimensionType"</span><span class="p">),</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__span-0-19775"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19775" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19775"></a>                <span class="n">attributes</span><span class="o">=</span><span class="p">[</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__span-0-19776"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19776" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19776"></a>                    <span class="n">attribute</span><span class="p">[</span><span class="s2">"Name"</span><span class="p">]</span><span class="o">.</span><span class="n">removeprefix</span><span class="p">(</span><span class="n">prefix</span><span class="p">)</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__span-0-19777"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19777" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19777"></a>                    <span class="k">for</span> <span class="n">attribute</span> <span class="ow">in</span> <span class="n">dimension</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"Attributes"</span><span class="p">)</span> <span class="ow">or</span> <span class="p">[]</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__span-0-19778"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19778" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19778"></a>                    <span class="k">if</span> <span class="n">attribute</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"Name"</span><span class="p">)</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__span-0-19779"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19779" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19779"></a>                <span class="p">],</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__span-0-19780"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19780" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19780"></a>            <span class="p">)</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__span-0-19781"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19781" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19781"></a>        <span class="p">)</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__span-0-19782"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19782" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19782"></a>    <span class="n">variables</span> <span class="o">=</span> <span class="p">[</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__span-0-19783"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19783" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19783"></a>        <span class="n">SAPBWVariableModel</span><span class="p">(</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__span-0-19784"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19784" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19784"></a>            <span class="n">name</span><span class="o">=</span><span class="n">variable</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"Name"</span><span class="p">)</span> <span class="ow">or</span> <span class="s2">""</span><span class="p">,</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__span-0-19785"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19785" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19785"></a>            <span class="n">description</span><span class="o">=</span><span class="n">variable</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"Description"</span><span class="p">),</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__span-0-19786"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19786" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19786"></a>            <span class="n">characteristic</span><span class="o">=</span><span class="n">reference</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"Name"</span><span class="p">)</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">reference</span><span class="p">,</span> <span class="nb">dict</span><span class="p">)</span> <span class="k">else</span> <span class="n">reference</span><span class="p">,</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__span-0-19787"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19787" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19787"></a>            <span class="n">input_enabled</span><span class="o">=</span><span class="n">variable</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"InputEnabled"</span><span class="p">),</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__span-0-19788"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19788" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19788"></a>            <span class="n">multiple_values</span><span class="o">=</span><span class="n">variable</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"MultipleValues"</span><span class="p">),</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__span-0-19789"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19789" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19789"></a>            <span class="n">variable_type</span><span class="o">=</span><span class="n">variable</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"VariableType"</span><span class="p">),</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__span-0-19790"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19790" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19790"></a>        <span class="p">)</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__span-0-19791"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19791" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19791"></a>        <span class="k">for</span> <span class="n">variable</span> <span class="ow">in</span> <span class="n">cube</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"Variables"</span><span class="p">)</span> <span class="ow">or</span> <span class="p">[]</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__span-0-19792"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19792" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19792"></a>        <span class="k">for</span> <span class="n">reference</span> <span class="ow">in</span> <span class="p">[</span><span class="n">variable</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"DimensionReference"</span><span class="p">)]</span>  <span class="c1"># {"Name": ...} in BW's answers</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__span-0-19793"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19793" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19793"></a>    <span class="p">]</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__span-0-19794"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19794" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.from_cube--source--__codelineno-0-19794"></a>    <span class="k">return</span> <span class="bp">cls</span><span class="p">(</span><span class="n">query</span><span class="o">=</span><span class="n">query</span><span class="p">,</span> <span class="n">characteristics</span><span class="o">=</span><span class="n">characteristics</span><span class="p">,</span> <span class="n">key_figure_structures</span><span class="o">=</span><span class="n">structures</span><span class="p">,</span> <span class="n">variables</span><span class="o">=</span><span class="n">variables</span><span class="p">)</span>
+</span></code></pre></div></td></tr></table></div>
+            </details>
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h4 id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code>            <span class="doc doc-object-name doc-function-name">problems</span>
+
+
+<a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems" class="headerlink" title="Permanent link">&para;</a></h4>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">problems</span><span class="p">(</span><span class="n">request</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;SAPBWQueryModel&lt;/span&gt; (&lt;code&gt;pyxecm_customizer.sap_models.SAPBWQueryModel&lt;/code&gt;)" href="#pyxecm_customizer.sap_models.SAPBWQueryModel">SAPBWQueryModel</a></span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><span title="list">list</span></span><span class="p">[</span><span class="n"><span title="str">str</span></span><span class="p">]</span>
+</span></code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Check a request against the query's names.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>request</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;SAPBWQueryModel&lt;/span&gt; (&lt;code&gt;pyxecm_customizer.sap_models.SAPBWQueryModel&lt;/code&gt;)" href="#pyxecm_customizer.sap_models.SAPBWQueryModel">SAPBWQueryModel</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>What to read.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="list">list</span>[<span title="str">str</span>]</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>list[str]:
+One message per unknown name (with the valid names); empty if the request fits the query.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+            <details class="mkdocstrings-source">
+              <summary>Source code in <code>packages/pyxecm/src/pyxecm_customizer/sap_models.py</code></summary>
+              <div class="language-python highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19796">19796</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19797">19797</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19798">19798</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19799">19799</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19800">19800</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19801">19801</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19802">19802</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19803">19803</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19804">19804</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19805">19805</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19806">19806</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19807">19807</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19808">19808</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19809">19809</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19810">19810</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19811">19811</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19812">19812</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19813">19813</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19814">19814</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19815">19815</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19816">19816</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19817">19817</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19818">19818</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19819">19819</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19820">19820</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19821">19821</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19822">19822</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19823">19823</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19824">19824</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19825">19825</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19826">19826</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19827">19827</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19828">19828</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19829">19829</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19830">19830</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19831">19831</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19832">19832</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19833">19833</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19834">19834</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19835">19835</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19836">19836</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19837">19837</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19838">19838</a></span>
+<span class="normal"><a href="#pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19839">19839</a></span></pre></div></td><td class="code"><div><pre><span></span><code><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__span-0-19796"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19796" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19796"></a><span class="k">def</span><span class="w"> </span><span class="nf">problems</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">request</span><span class="p">:</span> <span class="n">SAPBWQueryModel</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__span-0-19797"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19797" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19797"></a><span class="w">    </span><span class="sd">"""Check a request against the query's names.</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__span-0-19798"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19798" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19798"></a>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__span-0-19799"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19799" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19799"></a><span class="sd">    Args:</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__span-0-19800"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19800" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19800"></a><span class="sd">        request (SAPBWQueryModel):</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__span-0-19801"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19801" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19801"></a><span class="sd">            What to read.</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__span-0-19802"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19802" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19802"></a>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__span-0-19803"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19803" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19803"></a><span class="sd">    Returns:</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__span-0-19804"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19804" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19804"></a><span class="sd">        list[str]:</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__span-0-19805"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19805" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19805"></a><span class="sd">            One message per unknown name (with the valid names); empty if the request fits the query.</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__span-0-19806"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19806" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19806"></a>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__span-0-19807"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19807" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19807"></a><span class="sd">    """</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__span-0-19808"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19808" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19808"></a>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__span-0-19809"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19809" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19809"></a>    <span class="k">def</span><span class="w"> </span><span class="nf">names</span><span class="p">(</span><span class="n">values</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__span-0-19810"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19810" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19810"></a>        <span class="n">shown</span> <span class="o">=</span> <span class="s2">", "</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="nb">sorted</span><span class="p">(</span><span class="n">values</span><span class="p">)[:</span><span class="mi">40</span><span class="p">])</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__span-0-19811"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19811" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19811"></a>        <span class="k">return</span> <span class="n">shown</span> <span class="o">+</span> <span class="p">(</span><span class="sa">f</span><span class="s2">" (and </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">values</span><span class="p">)</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="mi">40</span><span class="si">}</span><span class="s2"> more)"</span> <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">values</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">40</span> <span class="k">else</span> <span class="s2">""</span><span class="p">)</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__span-0-19812"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19812" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19812"></a>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__span-0-19813"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19813" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19813"></a>    <span class="n">known</span> <span class="o">=</span> <span class="p">{</span><span class="n">c</span><span class="o">.</span><span class="n">name</span><span class="p">:</span> <span class="n">c</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">characteristics</span><span class="p">}</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__span-0-19814"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19814" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19814"></a>    <span class="n">found</span> <span class="o">=</span> <span class="p">[]</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__span-0-19815"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19815" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19815"></a>    <span class="k">for</span> <span class="n">characteristic</span><span class="p">,</span> <span class="n">attributes</span> <span class="ow">in</span> <span class="n">request</span><span class="o">.</span><span class="n">rows</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__span-0-19816"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19816" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19816"></a>        <span class="k">if</span> <span class="n">characteristic</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">known</span><span class="p">:</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__span-0-19817"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19817" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19817"></a>            <span class="n">found</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="sa">f</span><span class="s2">"rows: unknown characteristic </span><span class="si">{</span><span class="n">characteristic</span><span class="si">!r}</span><span class="s2">; known: </span><span class="si">{</span><span class="n">names</span><span class="p">(</span><span class="nb">list</span><span class="p">(</span><span class="n">known</span><span class="p">))</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__span-0-19818"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19818" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19818"></a>            <span class="k">continue</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__span-0-19819"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19819" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19819"></a>        <span class="k">if</span> <span class="n">unknown</span> <span class="o">:=</span> <span class="p">[</span><span class="n">a</span> <span class="k">for</span> <span class="n">a</span> <span class="ow">in</span> <span class="n">attributes</span> <span class="k">if</span> <span class="n">a</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">known</span><span class="p">[</span><span class="n">characteristic</span><span class="p">]</span><span class="o">.</span><span class="n">attributes</span><span class="p">]:</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__span-0-19820"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19820" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19820"></a>            <span class="n">found</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__span-0-19821"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19821" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19821"></a>                <span class="sa">f</span><span class="s2">"rows: </span><span class="si">{</span><span class="n">characteristic</span><span class="si">}</span><span class="s2"> has no attribute </span><span class="si">{</span><span class="s1">', '</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">unknown</span><span class="p">)</span><span class="si">}</span><span class="s2">; "</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__span-0-19822"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19822" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19822"></a>                <span class="sa">f</span><span class="s2">"known: </span><span class="si">{</span><span class="n">names</span><span class="p">(</span><span class="n">known</span><span class="p">[</span><span class="n">characteristic</span><span class="p">]</span><span class="o">.</span><span class="n">attributes</span><span class="p">)</span><span class="si">}</span><span class="s2">"</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__span-0-19823"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19823" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19823"></a>            <span class="p">)</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__span-0-19824"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19824" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19824"></a>    <span class="n">found</span><span class="o">.</span><span class="n">extend</span><span class="p">(</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__span-0-19825"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19825" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19825"></a>        <span class="sa">f</span><span class="s2">"filters: unknown characteristic </span><span class="si">{</span><span class="n">characteristic</span><span class="si">!r}</span><span class="s2">; known: </span><span class="si">{</span><span class="n">names</span><span class="p">(</span><span class="nb">list</span><span class="p">(</span><span class="n">known</span><span class="p">))</span><span class="si">}</span><span class="s2">"</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__span-0-19826"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19826" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19826"></a>        <span class="k">for</span> <span class="n">characteristic</span> <span class="ow">in</span> <span class="n">request</span><span class="o">.</span><span class="n">filters</span> <span class="ow">or</span> <span class="p">{}</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__span-0-19827"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19827" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19827"></a>        <span class="k">if</span> <span class="n">characteristic</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">known</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__span-0-19828"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19828" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19828"></a>    <span class="p">)</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__span-0-19829"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19829" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19829"></a>    <span class="n">structures</span> <span class="o">=</span> <span class="p">{</span><span class="n">s</span><span class="o">.</span><span class="n">name</span><span class="p">:</span> <span class="n">s</span> <span class="k">for</span> <span class="n">s</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">key_figure_structures</span><span class="p">}</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__span-0-19830"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19830" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19830"></a>    <span class="k">if</span> <span class="n">request</span><span class="o">.</span><span class="n">measure_structure</span> <span class="ow">and</span> <span class="n">request</span><span class="o">.</span><span class="n">measure_structure</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">structures</span><span class="p">:</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__span-0-19831"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19831" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19831"></a>        <span class="n">found</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="sa">f</span><span class="s2">"measure_structure: unknown </span><span class="si">{</span><span class="n">request</span><span class="o">.</span><span class="n">measure_structure</span><span class="si">!r}</span><span class="s2">; known: </span><span class="si">{</span><span class="n">names</span><span class="p">(</span><span class="nb">list</span><span class="p">(</span><span class="n">structures</span><span class="p">))</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__span-0-19832"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19832" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19832"></a>    <span class="k">elif</span> <span class="n">request</span><span class="o">.</span><span class="n">measures</span><span class="p">:</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__span-0-19833"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19833" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19833"></a>        <span class="k">if</span> <span class="ow">not</span> <span class="n">request</span><span class="o">.</span><span class="n">measure_structure</span><span class="p">:</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__span-0-19834"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19834" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19834"></a>            <span class="n">found</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="s2">"measures needs measure_structure (the key figure structure the key figures belong to)"</span><span class="p">)</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__span-0-19835"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19835" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19835"></a>        <span class="k">else</span><span class="p">:</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__span-0-19836"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19836" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19836"></a>            <span class="n">keys</span> <span class="o">=</span> <span class="p">[</span><span class="n">k</span><span class="o">.</span><span class="n">key</span> <span class="k">for</span> <span class="n">k</span> <span class="ow">in</span> <span class="n">structures</span><span class="p">[</span><span class="n">request</span><span class="o">.</span><span class="n">measure_structure</span><span class="p">]</span><span class="o">.</span><span class="n">key_figures</span><span class="p">]</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__span-0-19837"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19837" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19837"></a>            <span class="k">if</span> <span class="n">unknown</span> <span class="o">:=</span> <span class="p">[</span><span class="n">m</span> <span class="k">for</span> <span class="n">m</span> <span class="ow">in</span> <span class="n">request</span><span class="o">.</span><span class="n">measures</span> <span class="k">if</span> <span class="n">m</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">keys</span><span class="p">]:</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__span-0-19838"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19838" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19838"></a>                <span class="n">found</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="sa">f</span><span class="s2">"measures: unknown </span><span class="si">{</span><span class="s1">', '</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">unknown</span><span class="p">)</span><span class="si">}</span><span class="s2">; known: </span><span class="si">{</span><span class="n">names</span><span class="p">(</span><span class="n">keys</span><span class="p">)</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+</span><span id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__span-0-19839"><a id="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19839" name="pyxecm_customizer.sap_models.SAPBWQueryMetadataModel.problems--source--__codelineno-0-19839"></a>    <span class="k">return</span> <span class="n">found</span>
+</span></code></pre></div></td></tr></table></div>
+            </details>
+    </div>
+
+</div>
 
 
 

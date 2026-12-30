@@ -19611,3 +19611,229 @@ class SAPGLAccountQueryModel(SAPODataQueryModel):
         default=None, description="Text contained in the name of the G/L account, e.g. 'Revenue'."
     )
     expand_items: bool = Field(default=False, description="Also return the names of each G/L account.")
+
+
+# ---------------------------------------------------------------------------------------------------- SAP BW (InA)
+# The structure of a BW request and result is the same for every BW query; which characteristics, attributes and key
+# figures exist is defined by each query - read it with SAP.get_bw_query_metadata().
+
+
+class SAPBWQueryModel(BaseModel):
+    """What to read from an SAP BW query (InA): the characteristics on the rows, filters and key figures.
+
+    The names come from the query's metadata (SAP.get_bw_query_metadata()); SAP.get_bw_query_rows() checks them against it
+    and refuses unknown names with the valid ones.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    query: str = Field(min_length=1, description="The technical name of the BW query, e.g. 'ZSALES_Q001'.")
+    rows: dict[str, list[str]] = Field(
+        min_length=1,
+        description="The characteristics on the rows axis and the attributes to return for each, e.g. "
+        "{'0COMP_CODE': ['KEY', 'MEDIUM_TEXT']} - the attribute names of the characteristic in the query metadata.",
+    )
+    filters: dict[str, list[str]] | None = Field(
+        default=None,
+        description="{characteristic: [values]} - the values of one characteristic are ORed, characteristics are "
+        "ANDed. Values are keys, e.g. {'0COMP_CODE': ['1000']}.",
+    )
+    measure_structure: str | None = Field(
+        default=None,
+        description="The query's key figure structure (key_figure_structures in the metadata), put on the columns "
+        "axis. None = the query's default columns.",
+    )
+    measures: list[str] | None = Field(
+        default=None,
+        description="The key figures (keys of the measure_structure's key_figures) to return. None = all.",
+    )
+    limit: int | None = Field(
+        default=None,
+        ge=1,
+        description="Maximum number of rows returned. BW still computes the whole result set. None = all rows.",
+    )
+
+
+class SAPBWRowModel(BaseModel):
+    """One data row of a BW result set (total rows are left out)."""
+
+    attributes: dict[str, str | None] = Field(
+        description="The attribute values of the row's characteristics, keyed '<characteristic>.<attribute>', e.g. "
+        "{'0COMP_CODE.KEY': '1000', '0COMP_CODE.MEDIUM_TEXT': 'OpenText Corp.'}."
+    )
+    values: list[float | str | None] = Field(
+        description="The cell values of the row, one per column (see columns of the result); None for an empty cell."
+    )
+
+
+class SAPBWResultModel(BaseModel):
+    """The data rows of a BW query (an InA result set)."""
+
+    query: str = Field(description="The technical name of the BW query.")
+    columns: list[str] = Field(
+        description="The names of the columns the values belong to, e.g. the key figures - in the order of values."
+    )
+    row_count: int = Field(description="The number of data rows of the result set, before limit.")
+    rows: list[SAPBWRowModel] = Field(description="The data rows (at most limit).")
+
+
+class SAPBWCharacteristicModel(BaseModel):
+    """A characteristic (dimension) of a BW query, with the attributes it can return."""
+
+    name: str = Field(description="The technical name, e.g. '0COMP_CODE' - the key of rows and filters.")
+    description: str | None = Field(default=None, description="The name shown to users, e.g. 'Company Code'.")
+    dimension_type: int | None = Field(
+        default=None, description="InA dimension type: 3 = characteristic; other types are system dimensions."
+    )
+    attributes: list[str] = Field(
+        default_factory=list,
+        description="The attributes it can return, e.g. ['KEY', 'MEDIUM_TEXT', 'DISPLAY_KEY'] - the names rows takes.",
+    )
+
+
+class SAPBWKeyFigureModel(BaseModel):
+    """A key figure of a BW query (a member of its key figure structure)."""
+
+    key: str = Field(description="The key - what measures takes.")
+    text: str | None = Field(default=None, description="The name shown to users.")
+
+
+class SAPBWKeyFigureStructureModel(BaseModel):
+    """The key figure structure of a BW query and its key figures."""
+
+    name: str = Field(description="The technical name - what measure_structure takes.")
+    description: str | None = Field(default=None, description="The name shown to users, e.g. 'Key Figures'.")
+    key_figures: list[SAPBWKeyFigureModel] = Field(default_factory=list, description="The key figures.")
+
+
+class SAPBWVariableModel(BaseModel):
+    """A variable of a BW query. pyxecm submits the variables empty: exit variables are filled by BW."""
+
+    name: str = Field(description="The technical name.")
+    description: str | None = Field(default=None, description="The name shown to users.")
+    characteristic: str | None = Field(default=None, description="The characteristic the variable restricts.")
+    input_enabled: bool | None = Field(default=None, description="Whether a user can enter a value.")
+    multiple_values: bool | None = Field(default=None, description="Whether it takes several values.")
+    variable_type: str | None = Field(
+        default=None, description="The InA variable type, e.g. 'DimensionMemberVariable'."
+    )
+
+
+class SAPBWQueryMetadataModel(BaseModel):
+    """What a BW query offers: its characteristics with their attributes, key figures and variables."""
+
+    query: str = Field(description="The technical name of the BW query.")
+    characteristics: list[SAPBWCharacteristicModel] = Field(
+        description="The characteristics - names for rows and filters."
+    )
+    key_figure_structures: list[SAPBWKeyFigureStructureModel] = Field(
+        description="The key figure structures - names for measure_structure and measures."
+    )
+    variables: list[SAPBWVariableModel] = Field(default_factory=list, description="The query's variables.")
+
+    @classmethod
+    def from_cube(cls, query: str, cube: dict) -> Self:
+        """Build the metadata from the "Cube" of an InA metadata response (SAP.open_bw_query()).
+
+        Args:
+            query (str):
+                The technical name of the BW query.
+            cube (dict):
+                The query's metadata as BW returns it.
+
+        Returns:
+            SAPBWQueryMetadataModel:
+                The characteristics, key figure structures and variables.
+
+        """
+        characteristics, structures = [], []
+        for dimension in cube.get("Dimensions") or []:
+            name = dimension.get("Name") or ""
+            prefix = name + "."
+            if dimension.get("DimensionType") == 2:  # the key figure structure: its members are the key figures
+                key_figures = [
+                    SAPBWKeyFigureModel(
+                        key=str(member.get(prefix + "KEY") or member.get("Name") or ""),
+                        text=member.get(prefix + "LONG_TEXT")
+                        or member.get(prefix + "MEDIUM_TEXT")
+                        or member.get("Description"),
+                    )
+                    for member in dimension.get("Members") or []
+                    if member.get(prefix + "KEY") or member.get("Name")
+                ]
+                structures.append(
+                    SAPBWKeyFigureStructureModel(
+                        name=name, description=dimension.get("Description"), key_figures=key_figures
+                    )
+                )
+                continue
+            characteristics.append(
+                SAPBWCharacteristicModel(
+                    name=name,
+                    description=dimension.get("Description"),
+                    dimension_type=dimension.get("DimensionType"),
+                    attributes=[
+                        attribute["Name"].removeprefix(prefix)
+                        for attribute in dimension.get("Attributes") or []
+                        if attribute.get("Name")
+                    ],
+                )
+            )
+        variables = [
+            SAPBWVariableModel(
+                name=variable.get("Name") or "",
+                description=variable.get("Description"),
+                characteristic=reference.get("Name") if isinstance(reference, dict) else reference,
+                input_enabled=variable.get("InputEnabled"),
+                multiple_values=variable.get("MultipleValues"),
+                variable_type=variable.get("VariableType"),
+            )
+            for variable in cube.get("Variables") or []
+            for reference in [variable.get("DimensionReference")]  # {"Name": ...} in BW's answers
+        ]
+        return cls(query=query, characteristics=characteristics, key_figure_structures=structures, variables=variables)
+
+    def problems(self, request: SAPBWQueryModel) -> list[str]:
+        """Check a request against the query's names.
+
+        Args:
+            request (SAPBWQueryModel):
+                What to read.
+
+        Returns:
+            list[str]:
+                One message per unknown name (with the valid names); empty if the request fits the query.
+
+        """
+
+        def names(values: list[str]) -> str:
+            shown = ", ".join(sorted(values)[:40])
+            return shown + (f" (and {len(values) - 40} more)" if len(values) > 40 else "")
+
+        known = {c.name: c for c in self.characteristics}
+        found = []
+        for characteristic, attributes in request.rows.items():
+            if characteristic not in known:
+                found.append(f"rows: unknown characteristic {characteristic!r}; known: {names(list(known))}")
+                continue
+            if unknown := [a for a in attributes if a not in known[characteristic].attributes]:
+                found.append(
+                    f"rows: {characteristic} has no attribute {', '.join(unknown)}; "
+                    f"known: {names(known[characteristic].attributes)}"
+                )
+        found.extend(
+            f"filters: unknown characteristic {characteristic!r}; known: {names(list(known))}"
+            for characteristic in request.filters or {}
+            if characteristic not in known
+        )
+        structures = {s.name: s for s in self.key_figure_structures}
+        if request.measure_structure and request.measure_structure not in structures:
+            found.append(f"measure_structure: unknown {request.measure_structure!r}; known: {names(list(structures))}")
+        elif request.measures:
+            if not request.measure_structure:
+                found.append("measures needs measure_structure (the key figure structure the key figures belong to)")
+            else:
+                keys = [k.key for k in structures[request.measure_structure].key_figures]
+                if unknown := [m for m in request.measures if m not in keys]:
+                    found.append(f"measures: unknown {', '.join(unknown)}; known: {names(keys)}")
+        return found

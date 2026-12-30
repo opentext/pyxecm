@@ -24,6 +24,8 @@ Usage:
       iter_<objects>(query)   -> ServiceNowRecordIterator[...]                  (page by page; see 'failed')
   for cases, accounts, knowledge articles, products and product versions; get_<object>(number or sys_id) reads
   one record. Field-level access rules of the instance decide which fields a user gets.
+* Attachments: get_attachments(article number or sys_id) lists the files of a record, download_attachment() saves
+  one of them.
 
 Errors: the getters don't raise for ServiceNow or connection errors. They return None (iterators set 'failed') and
 log the reason. Invalid query criteria are rejected when the query model is created (pydantic.ValidationError).
@@ -58,6 +60,7 @@ import time
 import urllib.parse
 from collections.abc import Callable, Iterator
 from importlib.metadata import version
+from pathlib import Path
 from typing import Any
 
 import requests
@@ -71,8 +74,11 @@ from .servicenow_models import (
     SERVICENOW_SYS_ID_PATTERN,
     ServiceNowAccountQueryModel,
     ServiceNowAccountResponseModel,
+    ServiceNowAttachmentQueryModel,
+    ServiceNowAttachmentResponseModel,
     ServiceNowCaseQueryModel,
     ServiceNowCaseResponseModel,
+    ServiceNowDownloadModel,
     ServiceNowKnowledgeArticleQueryModel,
     ServiceNowKnowledgeArticleResponseModel,
     ServiceNowProductQueryModel,
@@ -130,7 +136,6 @@ SN_TABLE_KNOWLEDGE_BASE_ARTICLES_PRODUCT = "u_kb_template_product_documentation_
 SN_TABLE_RELATED_PRODUCTS = "cmdb_model"
 SN_TABLE_PRODUCT_LINES = "u_ot_product_model"
 SN_TABLE_PRODUCT_VERSIONS = "u_ot_product_model_version"
-SN_TABLE_ATTACHMENTS = "sys_attachment"
 
 
 class _ServiceNowReadError(Exception):
@@ -295,7 +300,6 @@ class ServiceNow:
         servicenow_config["tableUrl"] = servicenow_config["restUrl"] + "table"
         servicenow_config["knowledgeUrl"] = servicenow_config["restUrl"] + "table/kb_knowledge"
         servicenow_config["knowledgeBaseUrl"] = servicenow_config["restUrl"] + "table/" + SN_TABLE_KNOWLEDGE_BASES
-        servicenow_config["attachmentsUrl"] = servicenow_config["restUrl"] + "table/" + SN_TABLE_ATTACHMENTS
         servicenow_config["attachmentDownloadUrl"] = servicenow_config["restUrl"] + "attachment"
         servicenow_config["statsUrl"] = servicenow_config["restUrl"] + "stats"
 
@@ -1384,7 +1388,7 @@ class ServiceNow:
     # end method definition
 
     def get_article_attachments(self, article: dict) -> list | None:
-        """Get a list of attachments for an article.
+        """Get a list of attachments for an article of the data loader (see get_attachments() for typed results).
 
         Args:
             article (dict):
@@ -1392,45 +1396,91 @@ class ServiceNow:
 
         Returns:
             list | None:
-                List of attachments for the article.
+                The attachments as dictionaries with "sys_id", "file_name" and "size_bytes" (an empty list if the
+                article has none), None in case of an error.
 
         """
 
-        article_sys_id = article["sys_id"]
-        article_number = article["number"]
-
-        request_url = self.config()["attachmentsUrl"]
-
-        params = {
-            "sysparm_query": "table_sys_id={}".format(article_sys_id),
-            "sysparm_fields": "sys_id,file_name",
-        }
-
-        data = self.do_request(
-            url=request_url,
-            params=params,
-            failure_message="Cannot get the attachments for article -> '{}' ({})".format(
-                article_number, article_sys_id
-            ),
-        )
-        if data is None:
+        attachments = self.get_attachments(article["sys_id"])
+        if attachments is None:
+            self.logger.error(
+                "Cannot get the attachments for article -> '%s' (%s)", article["number"], article["sys_id"]
+            )
             return None
 
-        attachments = data.get("result", [])
-        if not attachments:
-            self.logger.debug(
-                "Knowledge base article -> %s does not have attachments!",
-                article_number,
-            )
-            return []
+        self.logger.debug("Knowledge base article -> %s has %s attachments.", article["number"], len(attachments))
 
-        self.logger.debug(
-            "Knowledge base article -> %s has %s attachments.",
-            article_number,
-            len(attachments),
-        )
+        return [attachment.model_dump(include={"sys_id", "file_name", "size_bytes"}) for attachment in attachments]
 
-        return attachments
+    # end method definition
+
+    def _save_attachment(
+        self, attachment_id: str, file_name: str, file_path: str, size: int | None = None, part_path: str = ""
+    ) -> bool:
+        """Transfer the content of an attachment into a file - the foundation of all downloads.
+
+        The file is written under a temporary name and renamed when complete - an interrupted download never leaves
+        a truncated file. A connection that breaks during the transfer is retried with backoff (do_request() retries
+        the start of the download). A file of the wrong size is discarded.
+
+        Args:
+            attachment_id (str):
+                The sys_id of the attachment.
+            file_name (str):
+                The name of the attachment for log messages.
+            file_path (str):
+                The file to write; an existing file is replaced.
+            size (int | None, optional):
+                The size ServiceNow reports for the attachment. Defaults to None (not checked).
+            part_path (str, optional):
+                The temporary file, in the same folder. Defaults to the file name with the suffix ".part".
+
+        Returns:
+            bool:
+                True if the file is complete, False in case of an error (logged; the temporary file is removed).
+
+        """
+
+        url = self.config()["attachmentDownloadUrl"] + "/" + attachment_id + "/file"
+        part_path = part_path or file_path + ".part"
+        try:
+            for attempt in range(REQUEST_MAX_RETRIES + 1):
+                response = self.do_request(
+                    url=url,
+                    stream=True,
+                    parse_request_response=False,
+                    failure_message="Failed to download -> '{}' using url -> {}".format(file_name, url),
+                )
+                if response is None:
+                    return False
+                try:
+                    with open(part_path, "wb") as attachment_file:
+                        attachment_file.writelines(response.iter_content(chunk_size=8192))
+                    written = os.path.getsize(part_path)
+                    if size is not None and written != size:
+                        self.logger.error("Attachment -> '%s' is incomplete: %d of %d bytes!", file_name, written, size)
+                        return False
+                    os.replace(part_path, file_path)
+                except RequestException as error:
+                    if attempt >= REQUEST_MAX_RETRIES:
+                        self.logger.error(
+                            "Failed to download -> '%s' using url -> %s; error -> %s", file_name, url, error
+                        )
+                        return False
+                    delay = min(REQUEST_MAX_RETRY_DELAY, REQUEST_RETRY_DELAY * 2**attempt)
+                    self.logger.warning(
+                        "Download of -> '%s' broke off (%s) - retrying in %.0f seconds...", file_name, error, delay
+                    )
+                    time.sleep(delay)
+                except OSError as error:
+                    self.logger.error("Cannot write attachment file -> '%s'; error -> %s", file_path, error)
+                    return False
+                else:
+                    return True
+        finally:
+            Path(part_path).unlink(missing_ok=True)
+
+        return False
 
     # end method definition
 
@@ -1519,60 +1569,21 @@ class ServiceNow:
                 article["download_files"].append(attachment["file_name"])
                 article["download_files_ids"].append(attachment["sys_id"])
                 continue
-            attachment_download_url = self.config()["attachmentDownloadUrl"] + "/" + attachment["sys_id"] + "/file"
             self.logger.info(
                 "Downloading attachment file -> '%s' for article -> '%s' from ServiceNow...",
                 file_path,
                 article_number,
             )
-            # The file is written under a temporary name and renamed when complete - an interrupted download never
-            # leaves a truncated file that a later run would skip as "downloaded before". A connection that breaks
-            # during the transfer is retried with backoff (do_request() retries the start of the download):
-            part_path = file_path + ".part"
-            for attempt in range(REQUEST_MAX_RETRIES + 1):
-                attachment_response = self.do_request(
-                    url=attachment_download_url,
-                    stream=True,
-                    parse_request_response=False,
-                    failure_message="Failed to download -> '{}' using url -> {}".format(
-                        attachment["file_name"], attachment_download_url
-                    ),
-                )
-                if attachment_response is None:
-                    break
-                try:
-                    with open(part_path, "wb") as attachment_file:
-                        attachment_file.writelines(attachment_response.iter_content(chunk_size=8192))
-                    os.replace(part_path, file_path)
-                except (RequestException, OSError) as error:
-                    if os.path.exists(part_path):
-                        os.remove(part_path)
-                    if isinstance(error, OSError) and not isinstance(error, RequestException):
-                        self.logger.error("Cannot write attachment file -> '%s'; error -> %s", file_path, error)
-                        break
-                    if attempt >= REQUEST_MAX_RETRIES:
-                        self.logger.error(
-                            "Failed to download -> '%s' using url -> %s; error -> %s",
-                            attachment["file_name"],
-                            attachment_download_url,
-                            error,
-                        )
-                        break
-                    delay = min(REQUEST_MAX_RETRY_DELAY, REQUEST_RETRY_DELAY * 2**attempt)
-                    self.logger.warning(
-                        "Download of -> '%s' broke off (%s) - retrying in %.0f seconds...",
-                        attachment["file_name"],
-                        error,
-                        delay,
-                    )
-                    time.sleep(delay)
-                    continue
-
+            if self._save_attachment(
+                attachment_id=attachment["sys_id"],
+                file_name=attachment["file_name"],
+                file_path=file_path,
+                size=attachment.get("size_bytes"),
+            ):
                 # We build a list of filenames and IDs.
                 # The IDs we want to use as nicknames later on.
                 article["download_files"].append(attachment["file_name"])
                 article["download_files_ids"].append(attachment["sys_id"])
-                break
 
         return True
 
@@ -2501,6 +2512,113 @@ class ServiceNow:
         articles = self.get_knowledge_articles(query=query)
 
         return articles[0] if articles else None
+
+    # end method definition
+
+    def get_attachments(self, record: str) -> list[ServiceNowAttachmentResponseModel] | None:
+        """Get the files attached to a record, e.g. the PDF of release notes - ordered by file name.
+
+        Args:
+            record (str):
+                The number of a knowledge base article (e.g. "KB0530086" - its latest published version) or the
+                sys_id of a record of any table.
+
+        Returns:
+            list[ServiceNowAttachmentResponseModel] | None:
+                The attachments (an empty list if the record has none), or None if there is no such article or the
+                request fails.
+
+        Example:
+            >>> for attachment in sn.get_attachments("KB0530086") or []:
+            ...     sn.download_attachment(attachment.sys_id, "/tmp/kba/" + attachment.sys_id)
+
+        """
+
+        record_id = record
+        if not re.fullmatch(SERVICENOW_SYS_ID_PATTERN, record or ""):
+            article = self.get_knowledge_article(record)
+            if article is None:
+                self.logger.error("Cannot get attachments - no ServiceNow article -> '%s'!", record)
+                return None
+            record_id = article.sys_id
+
+        attachments = self._iter_records(
+            query=ServiceNowAttachmentQueryModel(record_ids=[record_id]),
+            model=ServiceNowAttachmentResponseModel,
+            label="attachments",
+        )
+        results = list(attachments)
+        if attachments.failed:
+            return None
+
+        self.logger.info("Got %d attachments of ServiceNow record -> '%s'.", len(results), record)
+
+        return results
+
+    # end method definition
+
+    def download_attachment(self, attachment_id: str, path: str) -> ServiceNowDownloadModel | None:
+        """Save an attachment as a new file that only the user can read.
+
+        Args:
+            attachment_id (str):
+                The sys_id of the attachment (see get_attachments()).
+            path (str):
+                The file to write; its folder must exist, and an existing file is not replaced.
+
+        Returns:
+            ServiceNowDownloadModel | None:
+                The file, or None if there is no such attachment, the transfer fails or the file is incomplete.
+
+        Raises:
+            ValueError:
+                If the attachment ID is not a sys_id, the file exists already, or its folder does not exist.
+
+        """
+
+        if not re.fullmatch(SERVICENOW_SYS_ID_PATTERN, attachment_id or ""):
+            message = "'{}' is not the sys_id of an attachment (see get_attachments())".format(attachment_id)
+            raise ValueError(message)
+        target = Path(path).expanduser()
+        if target.exists():
+            message = "{} exists already; choose another file name".format(target)
+            raise ValueError(message)
+        if not target.parent.is_dir():
+            message = "there is no folder {}".format(target.parent)
+            raise ValueError(message)
+
+        attachment = self._get_record(
+            query=ServiceNowAttachmentQueryModel(),
+            identifier=attachment_id,
+            model=ServiceNowAttachmentResponseModel,
+            label="attachment",
+        )
+        if attachment is None:
+            return None
+
+        try:  # a new file with owner-only permissions, which the rename keeps
+            handle, part_path = tempfile.mkstemp(dir=target.parent, prefix=".", suffix=".part")
+            os.close(handle)
+        except OSError as error:
+            self.logger.error("Cannot write to folder -> '%s'; error -> %s", target.parent, error)
+            return None
+        if not self._save_attachment(
+            attachment_id=attachment_id,
+            file_name=attachment.file_name or attachment_id,
+            file_path=str(target),
+            size=attachment.size_bytes,
+            part_path=part_path,
+        ):
+            return None
+
+        self.logger.info("Saved ServiceNow attachment -> '%s' to -> '%s'.", attachment.file_name, target)
+
+        return ServiceNowDownloadModel(
+            path=str(target),
+            file_name=attachment.file_name,
+            content_type=attachment.content_type,
+            size=target.stat().st_size,
+        )
 
     # end method definition
 

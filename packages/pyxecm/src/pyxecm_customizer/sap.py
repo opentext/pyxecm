@@ -189,6 +189,10 @@ from .sap_models import (
     SAPBusinessPartnerQueryModel,
     SAPBusinessPartnerResponseModel,
     SAPBusinessPartnerRoleModel,
+    SAPBWQueryMetadataModel,
+    SAPBWQueryModel,
+    SAPBWResultModel,
+    SAPBWRowModel,
     SAPCompanyCodeQueryModel,
     SAPCompanyCodeResponseModel,
     SAPCostCenterQueryModel,
@@ -16227,6 +16231,7 @@ class SAP:
             session.close()
         self._thread_local.session = None
         self._thread_local.bw_queries = {}
+        self._thread_local.bw_cubes = {}
 
     # end method definition
 
@@ -16339,6 +16344,10 @@ class SAP:
                 self.log_error("%s", self._thread_local.last_error)
             return None
 
+        cubes = getattr(self._thread_local, "bw_cubes", None)
+        if cubes is None:
+            cubes = self._thread_local.bw_cubes = {}
+        cubes[query] = response["Cube"]  # get_bw_query_metadata() reads it without a second request
         return response["Cube"]
 
     # end method definition
@@ -16504,5 +16513,115 @@ class SAP:
             if any(columns[k][i] == BW_TOTAL_MEMBER for k in key_names):
                 continue
             yield {name: values[i] for name, values in columns.items()}, cells[i * n_cols : (i + 1) * n_cols]
+
+    # end method definition
+
+    @staticmethod
+    def bw_column_names(grid: dict) -> list[str]:
+        """Name the columns of a BW result set, e.g. its key figures - in the order of the row values.
+
+        Args:
+            grid (dict):
+                A result set of get_bw_result_set().
+
+        Returns:
+            list[str]:
+                One name per column: the keys of the column members ("/"-joined if several characteristics are on
+                the columns axis); "value" (or "value 1", "value 2", ...) for columns without members.
+
+        """
+        axes = {axis["Name"]: axis for axis in grid.get("Axes") or []}
+        column_axis = axes.get("COLUMNS") or {}
+        count = column_axis.get("TupleCount") or 0
+        if not column_axis.get("Dimensions"):  # no column members to name: number the columns
+            return ["value"] if count <= 1 else ["value {}".format(i) for i in range(1, count + 1)]
+        parts: list[list[str]] = []
+        for dimension, tuple_ in zip(column_axis["Dimensions"], column_axis.get("Tuples") or [], strict=False):
+            index = tuple_["MemberIndexes"]
+            index = index["Values"] if isinstance(index, dict) else index
+            attributes = dimension.get("Attributes") or []
+            attribute = next(
+                (a for a in attributes if a["Name"].endswith(".KEY")), attributes[0] if attributes else None
+            )
+            if attribute is None:
+                continue
+            values = attribute["Values"]
+            values = values["Values"] if isinstance(values, dict) else values
+            parts.append([str(values[i]) for i in index])
+        if not parts:
+            return ["value"] * count
+        return ["/".join(names) for names in zip(*parts, strict=False)]
+
+    # end method definition
+
+    @tracer.start_as_current_span(attributes=OTEL_TRACING_ATTRIBUTES, name="get_bw_query_metadata")
+    def get_bw_query_metadata(self, query: str) -> SAPBWQueryMetadataModel | None:
+        """Get what a BW query offers: its characteristics with their attributes, key figures and variables.
+
+        These are the names get_bw_query_rows() takes - they differ from query to query. The query is opened in the
+        calling thread's InA session if needed (open_bw_query()); its metadata is kept for the session.
+
+        Args:
+            query (str):
+                The technical name of the query, e.g. "ZSALES_Q001".
+
+        Returns:
+            SAPBWQueryMetadataModel | None:
+                The query's characteristics, key figure structures and variables, or None if it cannot be opened
+                (e.g. no authorization, see last_error).
+
+        """
+        cube = (getattr(self._thread_local, "bw_cubes", None) or {}).get(query)
+        if cube is None or query not in (getattr(self._thread_local, "bw_queries", None) or {}):
+            cube = self.open_bw_query(query)
+        if cube is None:
+            return None
+        return SAPBWQueryMetadataModel.from_cube(query, cube)
+
+    # end method definition
+
+    @tracer.start_as_current_span(attributes=OTEL_TRACING_ATTRIBUTES, name="get_bw_query_rows")
+    def get_bw_query_rows(self, query: SAPBWQueryModel) -> SAPBWResultModel | None:
+        """Run a BW query and return its data rows - total rows left out.
+
+        The requested characteristics, attributes, filters and key figures are checked against the query's
+        metadata (get_bw_query_metadata()) first: an unknown name fails with the valid ones instead of an empty
+        or failed result. For the raw result set (axes, cells) use get_bw_result_set().
+
+        Args:
+            query (SAPBWQueryModel):
+                The query, the characteristics on the rows with their attributes, filters and key figures.
+
+        Returns:
+            SAPBWResultModel | None:
+                The column names and the data rows, or None if the query cannot be read (see last_error).
+
+        Example:
+            >>> sap.get_bw_query_rows(SAPBWQueryModel(query="ZSALES_Q001", rows={"0COMP_CODE": ["KEY", "MEDIUM_TEXT"]}))
+            SAPBWResultModel(query='ZSALES_Q001', columns=['AMOUNT'], row_count=2, rows=[...])
+
+        """
+        metadata = self.get_bw_query_metadata(query.query)
+        if metadata is None:
+            return None
+        if problems := metadata.problems(query):
+            self.log_error("Cannot read SAP BW query -> '%s': %s", query.query, "; ".join(problems))
+            return None
+        grid = self.get_bw_result_set(
+            query.query,
+            query.rows,
+            filters=query.filters,
+            measure_structure=query.measure_structure,
+            measures=query.measures,
+        )
+        if grid is None:
+            return None
+        rows = [SAPBWRowModel(attributes=attributes, values=values) for attributes, values in self.iter_bw_rows(grid)]
+        return SAPBWResultModel(
+            query=query.query,
+            columns=self.bw_column_names(grid),
+            row_count=len(rows),
+            rows=rows[: query.limit] if query.limit else rows,
+        )
 
     # end method definition

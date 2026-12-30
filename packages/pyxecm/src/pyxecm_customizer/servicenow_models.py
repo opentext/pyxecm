@@ -561,6 +561,51 @@ class ServiceNowKnowledgeArticleQueryModel(ServiceNowQueryModel):
 
 
 # ---------------------------------------------------------------------------
+# Attachments (sys_attachment)
+# ---------------------------------------------------------------------------
+
+
+# Inherits from ServiceNowResponseModel. Result of ServiceNow.get_attachments().
+class ServiceNowAttachmentResponseModel(ServiceNowResponseModel):
+    """A file attached to a record, e.g. the PDF of a knowledge base article (without its content)."""
+
+    sys_id: ServiceNowStr = Field(default=None, description="ID of the attachment - for download_attachment().")
+    file_name: ServiceNowStr = Field(default=None, description="File name, e.g. 'Release Notes.pdf'.")
+    content_type: ServiceNowStr = Field(default=None, description="Content type, e.g. 'application/pdf'.")
+    size_bytes: ServiceNowInt = Field(default=None, description="Size of the file in bytes.")
+    table_name: ServiceNowStr = Field(default=None, description="Table of the record the file is attached to.")
+    table_sys_id: ServiceNowStr = Field(default=None, description="ID of the record the file is attached to.")
+    sys_created_on: ServiceNowDateTime = Field(default=None, description="Creation.")
+    sys_updated_on: ServiceNowDateTime = Field(default=None, description="Last change.")
+
+
+# Search criteria of the attachments of records. Used by ServiceNow.get_attachments().
+class ServiceNowAttachmentQueryModel(ServiceNowQueryModel):
+    """Query for attachments - all given criteria must match. Ordered by file name."""
+
+    TABLE: ClassVar[str] = "sys_attachment"
+    DEFAULT_FIELDS: ClassVar[list[str]] = [
+        "sys_id", "file_name", "content_type", "size_bytes", "table_name", "table_sys_id", "sys_created_on",
+        "sys_updated_on",
+    ]  # fmt: skip
+    ORDER_BY: ClassVar[str] = "file_name"
+
+    record_ids: Annotated[list[ServiceNowSysId] | None, ServiceNowCondition("table_sys_id", "IN")] = Field(
+        default=None, description="IDs of the records the files are attached to."
+    )
+
+
+# Result of ServiceNow.download_attachment().
+class ServiceNowDownloadModel(BaseModel):
+    """A downloaded attachment."""
+
+    path: str = Field(description="The file that was written.")
+    file_name: str | None = Field(default=None, description="Name of the attachment in ServiceNow.")
+    content_type: str | None = Field(default=None, description="Content type, e.g. 'application/pdf'.")
+    size: int = Field(description="Size of the file in bytes.")
+
+
+# ---------------------------------------------------------------------------
 # Products (u_ot_product_model) and product versions (u_ot_product_model_version)
 # ---------------------------------------------------------------------------
 

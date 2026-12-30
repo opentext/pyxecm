@@ -337,11 +337,29 @@ for attributes, values in SAP.iter_bw_rows(grid):
     print(attributes["0COMP_CODE.MEDIUM_TEXT"], values[0])
 ```
 
+Which characteristics, attributes and key figures exist differs from query to query. The typed methods read
+them from the query's metadata and check a request against them - an unknown name fails with the valid ones
+instead of an empty result:
+
+```python
+from pyxecm_customizer.sap_models import SAPBWQueryModel
+
+metadata = bw.get_bw_query_metadata("ZSALES_Q001")  # characteristics with attributes, key figures, variables
+result = bw.get_bw_query_rows(
+    SAPBWQueryModel(query="ZSALES_Q001", rows={"0COMP_CODE": ["KEY", "MEDIUM_TEXT"]}, filters={"0COMP_CODE": ["1000"]})
+)
+for row in result.rows:  # SAPBWRowModel: attributes and one value per column of result.columns
+    print(row.attributes["0COMP_CODE.MEDIUM_TEXT"], row.values[0])
+```
+
 | Method | Purpose |
 | --- | --- |
 | [`get_bw_server_info`](#pyxecm_customizer.sap.SAP.get_bw_server_info) | System ID, client and InA services of the BW system |
 | [`open_bw_query`](#pyxecm_customizer.sap.SAP.open_bw_query) | Open a query: its metadata (dimensions, attributes, key figures, variables); variables are submitted empty |
+| [`get_bw_query_metadata`](#pyxecm_customizer.sap.SAP.get_bw_query_metadata) | What a query offers (`SAPBWQueryMetadataModel`): characteristics with their attributes, key figure structures with their key figures, variables |
+| [`get_bw_query_rows`](#pyxecm_customizer.sap.SAP.get_bw_query_rows) | Typed rows (`SAPBWQueryModel` -> `SAPBWResultModel`): the names checked against the query's metadata first, total rows left out, column names, `limit` |
 | [`get_bw_result_set`](#pyxecm_customizer.sap.SAP.get_bw_result_set) | Run a query with row characteristics and their attributes, filters and key figures; opens the query if needed |
+| [`bw_column_names`](#pyxecm_customizer.sap.SAP.bw_column_names) | The names of a result set's columns (e.g. its key figures), in the order of the row values |
 | [`iter_bw_rows`](#pyxecm_customizer.sap.SAP.iter_bw_rows) | The rows of a result set as `({"<dimension>.<attribute>": value}, [cell values])`, total rows left out |
 | [`reset_bw_session`](#pyxecm_customizer.sap.SAP.reset_bw_session) | Discard the thread's InA session, e.g. after an invalid filter left BW in an *invalid OLAP state* |
 | [`bw_request_stats`](#pyxecm_customizer.sap.SAP.bw_request_stats) | Seconds and bytes of the thread's last BW request |
